@@ -63,6 +63,7 @@ const SlotItemSchema = z.object({
   name: z.string(),
   rule: z.string(),
   formula: z.string(),
+  pill: z.string().optional(),
   used: z.boolean().optional(),
   locked: z.boolean().optional(),
   highlighted: z.boolean().optional(),

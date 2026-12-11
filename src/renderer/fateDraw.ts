@@ -430,7 +430,7 @@ export function measureDiceTrayHeight(
   const hintLines = props.hint ? wrapPixelText(ctx, props.hint, innerW, 7, theme.fontFamily).slice(0, 2) : [];
   const hintH = hintLines.length > 0 ? hintLines.length * 11 + 4 : 0;
   const btnH = props.rollAction ? 34 : 0;
-  return 34 + rows * (dieSize + 12) + hintH + btnH + 12;
+  return 34 + rows * (dieSize + 12) + hintH + btnH + 8;
 }
 
 export function drawDiceTray(
@@ -970,7 +970,7 @@ export function measureSlotBoardHeight(
   const cols = availWidth < 220 ? 1 : 2;
   const rows = Math.ceil(slots.length / cols);
   const titleH = props.title || props.selectedDieLabel ? 22 : 0;
-  return titleH + rows * 58 + Math.max(0, rows - 1) * 8 + 10;
+  return titleH + rows * 62 + Math.max(0, rows - 1) * 8 + 8;
 }
 
 export function drawSlotBoard(
@@ -1012,7 +1012,7 @@ export function drawSlotBoard(
   const gap = 8;
   const cols = rect.w < 220 ? 1 : 2;
   const slotW = Math.floor((rect.w - gap * (cols - 1)) / cols);
-  const slotH = 58;
+  const slotH = 62;
 
   for (let i = 0; i < slots.length; i++) {
     const slot = slots[i];
@@ -1023,32 +1023,33 @@ export function drawSlotBoard(
     const sRect: Rect = { x: sx, y: sy, w: slotW, h: slotH };
     const boxId = `slot:${nodeId}:${slot.id || i}`;
     const blocked = Boolean(slot.used || slot.locked);
+    const playable = !blocked && Boolean(slot.highlighted);
     const active = !blocked && (hoveredId === boxId || focusedId === boxId);
-    const toneColor = blocked
+    const borderColor = blocked
       ? theme.borderOuter
-      : slot.highlighted
+      : playable
         ? theme.borderHighlight
-        : resolveTone(theme, slot.tone ?? 'info');
+        : '#27304d';
 
     ctx.save();
-    if (blocked) ctx.globalAlpha = 0.62;
+    if (blocked) ctx.globalAlpha = 0.52;
     drawNineSliceFrame(ctx, sRect, theme, {
-      bg: slot.highlighted && !blocked ? '#202642' : theme.panelBgAlt,
-      borderColor: toneColor,
-      highlighted: active || Boolean(slot.highlighted && !blocked),
-      shadow: !blocked,
+      bg: blocked ? '#070910' : playable ? '#162a26' : '#0b0e18',
+      borderColor,
+      highlighted: active || playable,
+      shadow: playable,
       borderWidth: 2,
     });
 
-    const innerW = Math.max(40, slotW - 16);
+    const innerW = Math.max(40, slotW - 14);
     const ruleW = Math.min(54, Math.floor(innerW * 0.42));
     drawFittedPixelText(
       ctx,
       slot.name || 'SLOT',
-      sx + 8,
-      sy + 8,
+      sx + 7,
+      sy + 7,
       Math.max(32, innerW - ruleW - 4),
-      blocked ? theme.textMuted : theme.text,
+      playable ? theme.text : '#6d779c',
       8,
       6,
       theme.fontFamily,
@@ -1056,10 +1057,10 @@ export function drawSlotBoard(
     drawFittedPixelText(
       ctx,
       slot.rule || 'ANY',
-      sx + slotW - 8,
-      sy + 8,
+      sx + slotW - 7,
+      sy + 7,
       ruleW,
-      slot.highlighted && !blocked ? theme.accent : theme.info,
+      playable ? theme.accent : '#596387',
       7,
       6,
       theme.fontFamily,
@@ -1068,26 +1069,49 @@ export function drawSlotBoard(
     drawFittedPixelText(
       ctx,
       slot.formula || '',
-      sx + 8,
-      sy + 26,
+      sx + 7,
+      sy + 23,
       innerW,
-      slot.highlighted && !blocked ? theme.success : theme.textMuted,
+      playable ? theme.success : '#535d80',
       7,
       6,
       theme.fontFamily,
     );
-    const statusText = slot.used ? 'USED' : slot.locked ? 'LOCKED' : slot.highlighted ? 'TAP TO SOCKET' : 'NEEDS MATCH';
-    drawFittedPixelText(
-      ctx,
-      statusText,
-      sx + 8,
-      sy + 41,
-      innerW,
-      slot.highlighted && !blocked ? theme.accent : theme.textMuted,
-      6,
-      6,
-      theme.fontFamily,
-    );
+
+    if (playable) {
+      const pillRect: Rect = { x: sx + 6, y: sy + 39, w: slotW - 12, h: 16 };
+      ctx.fillStyle = slot.tone === 'danger' ? theme.warning : theme.accent;
+      ctx.fillRect(pillRect.x, pillRect.y, pillRect.w, pillRect.h);
+      drawFittedPixelText(
+        ctx,
+        slot.pill || '> TAP TO PLAY',
+        pillRect.x + pillRect.w / 2,
+        pillRect.y + 4,
+        pillRect.w - 8,
+        theme.accentText,
+        7,
+        6,
+        theme.fontFamily,
+        'center',
+      );
+    } else {
+      const mutedStatus = slot.used
+        ? 'DONE'
+        : slot.locked
+          ? 'LOCKED'
+          : `NEEDS ${slot.rule || 'MATCH'}`;
+      drawFittedPixelText(
+        ctx,
+        mutedStatus,
+        sx + 7,
+        sy + 42,
+        innerW,
+        '#5d678c',
+        6,
+        6,
+        theme.fontFamily,
+      );
+    }
     ctx.restore();
 
     if (!blocked && slot.action) {
@@ -1203,13 +1227,14 @@ export function drawChamberRack(
   );
 
   if (props.subtitle) {
+    const isDangerStance = /^(SPIKE|MIRROR|BREACH|ANTI-EVEN|SIPHON|FIREWALL)/.test(props.subtitle);
     drawFittedPixelText(
       ctx,
       props.subtitle,
       innerX,
       rect.y + 52,
       innerW,
-      theme.textMuted,
+      isDangerStance ? theme.danger : theme.textMuted,
       7,
       6,
       theme.fontFamily,

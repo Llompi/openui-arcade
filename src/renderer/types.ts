@@ -117,6 +117,7 @@ export interface SlotItemSpec {
   name: string;
   rule: string;
   formula: string;
+  pill?: string;
   used?: boolean;
   locked?: boolean;
   highlighted?: boolean;

@@ -115,7 +115,6 @@ export function layoutElement(
       }
       const hasWideChild = items.some((it) =>
         [
-          'ProgressBar',
           'BarChart',
           'LineChart',
           'RadarChart',

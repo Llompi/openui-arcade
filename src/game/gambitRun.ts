@@ -3,7 +3,9 @@ import { createSeededRng, } from './rng.ts';
 
 export type GambitPhase = 'opener' | 'map' | 'combat' | 'wager' | 'shrine' | 'market' | 'skull' | 'autopsy';
 export type GambitNodeKind = 'combat' | 'mimic' | 'wager' | 'shrine' | 'market' | 'skull' | 'boss';
-export type SlotRule = 'even' | 'le3' | 'any' | 'ge5' | 'odd';
+export type SlotRule = 'even' | 'le4' | 'any' | 'ge5' | 'odd';
+export type EnemyStance = 'none' | 'spike_counter' | 'shield_breach' | 'mirror_core';
+export type BossMutator = 'none' | 'anti_even' | 'shield_siphon' | 'loaded_barrel';
 export type JevMutationId = 'even_dampener' | 'pierce_shell' | 'rigged_edge' | 'blood_reverie';
 
 export interface GambitDie {
@@ -88,6 +90,10 @@ export interface GambitRunState {
   enemyChambers: Array<'live' | 'blank'>;
   enemyChamberIdx: number;
   enemyPeek: 'live' | 'blank' | null;
+  enemyStance: EnemyStance;
+  enemyTurn: number;
+  bossPhase2: boolean;
+  bossMutator: BossMutator;
   dampenerActive: boolean;
   dampenerBroken: boolean;
   wagerChambers: Array<'live' | 'blank'>;
@@ -123,8 +129,8 @@ const OPENER_CARDS: GambitCardDef[] = [
     id: 'iron_buckler',
     numeral: 'IX',
     name: 'IRON FORTRESS',
-    effect: 'Defense: Shield accepts 1-4 & +6 Max HP',
-    revEffect: 'Defense: Shield accepts 1-4 & +10 HP',
+    effect: 'Defense: Shield fits 1-5 & +6 Max HP',
+    revEffect: 'Defense: Shield fits 1-5 & +10 HP',
     curse: '-15g Tax',
     tone: 'info',
   },
@@ -215,15 +221,15 @@ function buildChambers(state: GambitRunState, liveCount: number, blankCount: num
 
 function slotRuleMatches(dieVal: number, slot: GambitSlot, relics: string[]): boolean {
   if (slot.id === 'buckler' && relics.includes('iron_buckler')) {
-    return dieVal <= 4;
+    return dieVal <= 5;
   }
   switch (slot.rule) {
     case 'even':
       return dieVal % 2 === 0;
     case 'odd':
       return dieVal % 2 === 1;
-    case 'le3':
-      return dieVal <= 3;
+    case 'le4':
+      return dieVal <= 4;
     case 'ge5':
       return dieVal >= 5;
     case 'any':
@@ -232,21 +238,100 @@ function slotRuleMatches(dieVal: number, slot: GambitSlot, relics: string[]): bo
   }
 }
 
+function computeFirebrandDmg(val: number, state: GambitRunState, doubled: boolean): { dmg: number; reflect: number; firewallBlocked: boolean } {
+  const effVal = doubled ? val * 2 : val;
+  const isEvenRaw = val % 2 === 0;
+  const firewallBlocked =
+    state.enemyId === 'dragon' &&
+    state.bossMutator === 'anti_even' &&
+    !state.dampenerBroken &&
+    isEvenRaw;
+  if (firewallBlocked) {
+    return { dmg: 0, reflect: 0, firewallBlocked: true };
+  }
+  const fireBonus = (state.relics.includes('solar_ember') ? 2 : 0) + state.skulls * 2;
+  let dmg = isEvenRaw ? effVal * 2 + 3 + fireBonus : effVal + 4 + fireBonus;
+  if (state.relics.includes('void_spark')) dmg = Math.round(dmg * 1.2);
+  if (state.dampenerActive && !state.dampenerBroken && isEvenRaw) {
+    dmg = Math.max(2, Math.round(dmg * 0.6));
+  }
+  const reflect =
+    state.enemyStance === 'mirror_core'
+      ? 11
+      : state.enemyStance === 'spike_counter'
+        ? state.floor >= 3
+          ? 10
+          : 8
+        : 0;
+  return { dmg, reflect, firewallBlocked: false };
+}
+
 function slotFormulaLabel(slot: GambitSlot, state: GambitRunState): string {
   const fireBonus = (state.relics.includes('solar_ember') ? 2 : 0) + state.skulls * 2;
-  const voidPct = state.relics.includes('void_spark') ? ' +20%' : '';
-  const fireMult = state.dampenerActive && !state.dampenerBroken ? ' (60%)' : '';
   switch (slot.id) {
     case 'firebrand':
-      return `2x+${4 + fireBonus} DMG${voidPct}${fireMult}`;
+      return `x+${4 + fireBonus} (EVEN 2x)`;
     case 'buckler':
       return 'x+4 SHIELD';
     case 'coin_amp':
-      return 'FLIP 2x NEXT DIE';
+      return 'FLIP 2x NEXT';
     case 'jam':
-      return 'EJECT LIVE SHELL';
+      return 'SHATTER & JAM';
     case 'odd_fang':
-      return `2x+4 DMG${voidPct} & HEAL`;
+      return '2x+4 & +HP';
+  }
+}
+
+function slotLivePill(slot: GambitSlot, state: GambitRunState, selectedDie: GambitDie | undefined): string {
+  if (!selectedDie || selectedDie.used) return '> PLAY DIE';
+  const eff = state.coinAmpActive ? selectedDie.value * 2 : selectedDie.value;
+  switch (slot.id) {
+    case 'firebrand': {
+      const calc = computeFirebrandDmg(selectedDie.value, state, state.coinAmpActive);
+      if (calc.firewallBlocked) return '! BLOCKED (0 DMG)';
+      if (calc.reflect > 0) return `! HIT ${calc.dmg} (-${calc.reflect}HP)`;
+      return `> HIT ${calc.dmg} DMG`;
+    }
+    case 'buckler':
+      return `> +${eff + 4} SHIELD`;
+    case 'coin_amp': {
+      const spark = state.curses.includes('Tails hits -4 HP') ? 7 : 5;
+      return `> FLIP 2x (-${spark}HP)`;
+    }
+    case 'jam':
+      return `> BREAK & JAM ${eff}`;
+    case 'odd_fang': {
+      const reflect =
+        state.enemyStance === 'mirror_core'
+          ? 11
+          : state.enemyStance === 'spike_counter'
+            ? state.floor >= 3
+              ? 10
+              : 8
+            : 0;
+      const dmg = Math.round((eff * 2 + 4) * (state.relics.includes('void_spark') ? 1.2 : 1));
+      return reflect > 0 ? `! HIT ${dmg} (-${reflect}HP)` : `> DRAIN ${dmg} DMG`;
+    }
+  }
+}
+
+function updateEnemyStance(state: GambitRunState): void {
+  if (state.enemyId === 'sentinel') {
+    state.enemyStance = state.enemyTurn % 2 === 0 ? 'spike_counter' : 'none';
+  } else if (state.enemyId === 'warden') {
+    state.enemyStance = state.enemyTurn % 2 === 1 ? 'spike_counter' : 'shield_breach';
+  } else if (state.enemyId === 'mimic') {
+    state.enemyStance = state.enemyTurn % 2 === 1 ? 'spike_counter' : 'none';
+  } else if (state.enemyId === 'dragon') {
+    state.enemyStance = state.bossPhase2
+      ? state.enemyTurn % 2 === 1
+        ? 'mirror_core'
+        : 'shield_breach'
+      : state.enemyTurn % 2 === 0
+        ? 'spike_counter'
+        : 'none';
+  } else {
+    state.enemyStance = 'none';
   }
 }
 
@@ -282,7 +367,6 @@ function rollCombatPool(state: GambitRunState): string {
   for (const s of state.slots) {
     s.used = false;
   }
-  state.coinAmpActive = false;
   state.selectedDieIndex = autoPickSelectedDie(state.rolledDice, state.slots, state.relics);
 
   const notes: string[] = [];
@@ -305,6 +389,9 @@ function rollCombatPool(state: GambitRunState): string {
 function enterCombatNode(state: GambitRunState, kind: 'combat' | 'mimic' | 'boss'): void {
   state.phase = 'combat';
   state.shield = 0;
+  state.coinAmpActive = false;
+  state.enemyTurn = 1;
+  state.bossPhase2 = false;
   state.dampenerBroken = state.relics.includes('void_spark');
   state.enemyPeek = null;
   for (const s of state.slots) {
@@ -315,37 +402,37 @@ function enterCombatNode(state: GambitRunState, kind: 'combat' | 'mimic' | 'boss
   if (kind === 'boss') {
     state.enemyId = 'dragon';
     state.enemyName = 'GLITCH WYRM';
-    state.enemyMaxHp = 96 + state.skulls * 12;
+    state.enemyMaxHp = 82 + state.skulls * 10;
     state.enemyHp = state.enemyMaxHp;
-    state.enemyThreatDmg = 19 + state.skulls * 2 + enemyCurseDmg;
-    const extraLive = state.activeJevMutations.includes('rigged_edge') ? 1 : 0;
+    state.enemyThreatDmg = 18 + state.skulls * 2 + enemyCurseDmg;
+    const extraLive = state.bossMutator === 'loaded_barrel' || state.activeJevMutations.includes('rigged_edge') ? 2 : 0;
     state.enemyChambers = buildChambers(state, 3 + extraLive, 1);
     state.enemyChamberIdx = 0;
-    state.dampenerActive = state.activeJevMutations.includes('even_dampener');
+    state.dampenerActive = state.bossMutator === 'anti_even' || state.activeJevMutations.includes('even_dampener');
   } else if (kind === 'mimic') {
     state.enemyId = 'mimic';
     state.enemyName = 'VAULT MIMIC';
-    state.enemyMaxHp = 44 + state.floor * 4;
+    state.enemyMaxHp = 48 + state.floor * 4;
     state.enemyHp = state.enemyMaxHp;
-    state.enemyThreatDmg = 14 + Math.floor(state.floor / 2) + enemyCurseDmg;
+    state.enemyThreatDmg = 15 + Math.floor(state.floor / 2) + enemyCurseDmg;
     state.enemyChambers = buildChambers(state, 2, 1);
     state.enemyChamberIdx = 0;
     state.dampenerActive = false;
   } else if (state.floor <= 1) {
     state.enemyId = 'sentinel';
-    state.enemyName = 'SILICON SENTINEL';
-    state.enemyMaxHp = 28;
-    state.enemyHp = 28;
-    state.enemyThreatDmg = 10 + enemyCurseDmg;
+    state.enemyName = 'VOLT SENTINEL';
+    state.enemyMaxHp = 35;
+    state.enemyHp = 35;
+    state.enemyThreatDmg = 12 + enemyCurseDmg;
     state.enemyChambers = buildChambers(state, 2, 1);
     state.enemyChamberIdx = 0;
     state.dampenerActive = false;
   } else {
     state.enemyId = 'warden';
-    state.enemyName = 'HOLLOW WARDEN';
-    state.enemyMaxHp = 48 + state.skulls * 6;
+    state.enemyName = 'CHRONO WARDEN';
+    state.enemyMaxHp = 52 + state.skulls * 6;
     state.enemyHp = state.enemyMaxHp;
-    state.enemyThreatDmg = 14 + state.skulls + enemyCurseDmg;
+    state.enemyThreatDmg = 16 + state.skulls + enemyCurseDmg;
     state.enemyChambers = buildChambers(state, 3, 1);
     state.enemyChamberIdx = 0;
     state.dampenerActive = state.slotBias.even >= 3;
@@ -355,6 +442,7 @@ function enterCombatNode(state: GambitRunState, kind: 'combat' | 'mimic' | 'boss
     }
   }
 
+  updateEnemyStance(state);
   if (state.relics.includes('solar_ember')) {
     state.enemyPeek = state.enemyChambers[0] ?? null;
   }
@@ -436,6 +524,15 @@ function advanceFloorProgression(state: GambitRunState, note: string): void {
   } else {
     state.phase = 'map';
     state.floorDoors = generateFloorDoors(state);
+    if (state.floor === 4) {
+      state.bossMutator =
+        state.slotBias.even >= state.slotBias.le4 && state.slotBias.even >= 3
+          ? 'anti_even'
+          : state.slotBias.le4 >= 3
+            ? 'shield_siphon'
+            : 'loaded_barrel';
+      state.jevMutationsTriggered += 1;
+    }
     state.lastFeedback = `${note} Choose a Floor ${state.floor}/5 chamber:`;
   }
 }
@@ -462,22 +559,26 @@ export function createInitialGambitRun(seed = 2026): GambitRunState {
     rolledDice: [],
     selectedDieIndex: 0,
     slots: [
-      { id: 'firebrand', name: 'FIREBRAND', rule: 'even', used: false, locked: false, tone: 'warning' },
-      { id: 'buckler', name: 'BUCKLER', rule: 'le3', used: false, locked: false, tone: 'info' },
+      { id: 'firebrand', name: 'FIREBRAND', rule: 'any', used: false, locked: false, tone: 'warning' },
+      { id: 'buckler', name: 'BUCKLER', rule: 'le4', used: false, locked: false, tone: 'info' },
       { id: 'coin_amp', name: 'COIN AMP', rule: 'any', used: false, locked: false, tone: 'accent' },
-      { id: 'jam', name: 'JAM SHELL', rule: 'ge5', used: false, locked: false, tone: 'danger' },
+      { id: 'jam', name: 'JAM / BREAK', rule: 'ge5', used: false, locked: false, tone: 'danger' },
     ],
     coinAmpActive: false,
     lastCoinResult: [{ face: 'heads', label: 'CROWN' }],
     coinStreak: 0,
     enemyId: 'sentinel',
-    enemyName: 'SILICON SENTINEL',
-    enemyHp: 22,
-    enemyMaxHp: 22,
-    enemyThreatDmg: 8,
+    enemyName: 'VOLT SENTINEL',
+    enemyHp: 34,
+    enemyMaxHp: 34,
+    enemyThreatDmg: 11,
     enemyChambers: ['live', 'blank', 'blank'],
     enemyChamberIdx: 0,
     enemyPeek: null,
+    enemyStance: 'none',
+    enemyTurn: 1,
+    bossPhase2: false,
+    bossMutator: 'none',
     dampenerActive: false,
     dampenerBroken: false,
     wagerChambers: ['live', 'blank', 'blank'],
@@ -490,7 +591,7 @@ export function createInitialGambitRun(seed = 2026): GambitRunState {
     floorDoors: [],
     marketCoinUsed: false,
     marketBought: [],
-    slotBias: { even: 0, le3: 0, any: 0, ge5: 0, odd: 0 },
+    slotBias: { even: 0, le4: 0, any: 0, ge5: 0, odd: 0 },
     greedScore: 0,
     activeJevMutations: [],
     jevChain: [],
@@ -547,7 +648,7 @@ export function buildGambitJevPayload(state: GambitRunState, lastVerb: string): 
 export function synthesizeOfflineGambitJev(state: GambitRunState): Record<string, JevQuestionAnswer> {
   let mutation: JevMutationId | 'none' = 'none';
   if (state.slotBias.even >= 3) mutation = 'even_dampener';
-  else if (state.slotBias.le3 >= 3) mutation = 'pierce_shell';
+  else if (state.slotBias.le4 >= 3) mutation = 'pierce_shell';
   else if (state.greedScore >= 3 || state.slotBias.any >= 3) mutation = 'rigged_edge';
   else if (state.skulls >= 1 || state.slotBias.odd >= 2) mutation = 'blood_reverie';
 
@@ -795,27 +896,32 @@ export function applyGambitAction(
       if (die && !die.used && slot && !slot.used && slotRuleMatches(die.value, slot, state.relics)) {
         die.used = true;
         slot.used = true;
-        state.slotBias[slot.rule] += 1;
+        if (slot.id === 'firebrand' && die.value % 2 === 0) state.slotBias.even += 1;
+        else state.slotBias[slot.rule] += 1;
         state.selectedDieIndex = autoPickSelectedDie(state.rolledDice, state.slots, state.relics);
 
-        const effVal = state.coinAmpActive ? die.value * 2 : die.value;
+        const hadAmp = state.coinAmpActive;
+        const effVal = hadAmp ? die.value * 2 : die.value;
         state.coinAmpActive = false;
 
         if (slot.id === 'firebrand') {
-          let dmg = effVal * 2 + 4 + (state.relics.includes('solar_ember') ? 2 : 0) + state.skulls * 2;
-          if (state.relics.includes('void_spark')) dmg = Math.round(dmg * 1.2);
-          if (state.dampenerActive && !state.dampenerBroken) {
-            dmg = Math.max(2, Math.round(dmg * 0.6));
+          const calc = computeFirebrandDmg(die.value, state, hadAmp);
+          state.enemyHp = Math.max(0, state.enemyHp - calc.dmg);
+          if (calc.reflect > 0) {
+            state.hp = Math.max(0, state.hp - calc.reflect);
           }
-          state.enemyHp = Math.max(0, state.enemyHp - dmg);
-          state.lastFeedback = `FIREBRAND dealt ${dmg} DMG!`;
+          state.lastFeedback = calc.firewallBlocked
+            ? 'ANTI-EVEN FIREWALL blocked Even Firebrand (0 DMG)! Break with [>=5] Jam!'
+            : calc.reflect > 0
+              ? `FIREBRAND hit ${calc.dmg} DMG — REFLECTED ${calc.reflect} HP!`
+              : `FIREBRAND dealt ${calc.dmg} DMG!`;
         } else if (slot.id === 'buckler') {
           const sh = effVal + 4;
           state.shield += sh;
           state.lastFeedback = `BUCKLER raised +${sh} Shield!`;
         } else if (slot.id === 'coin_amp') {
           const roll = nextUnit(state, 91);
-          const headOdds = state.relics.includes('mirror_coin') ? 0.75 : 0.64;
+          const headOdds = state.relics.includes('mirror_coin') ? 0.75 : 0.62;
           const edgeOdds = state.relics.includes('gold_magnet') ? 0.2 : 0.12;
           if (roll < edgeOdds) {
             state.coinAmpActive = true;
@@ -829,32 +935,51 @@ export function applyGambitAction(
             state.lastCoinResult = [{ face: 'heads', label: 'CROWN' }];
             if (state.relics.includes('mirror_coin')) state.shield += 4;
             state.lastFeedback = state.relics.includes('mirror_coin')
-              ? 'COIN AMP HEADS (+4 Shield)! Next die hits 2x!'
-              : 'COIN AMP hit HEADS! Next socketed die hits 2x!';
+              ? 'COIN AMP HEADS (+4 Shield)! Next die hits 2x (persists across turns)!'
+              : 'COIN AMP hit HEADS! Next die hits 2x (persists across turns)!';
           } else {
             state.coinStreak = 0;
-            const spark = state.curses.includes('Tails hits -4 HP') ? 4 : 2;
+            const spark = state.curses.includes('Tails hits -4 HP') ? 7 : 5;
             state.hp = Math.max(0, state.hp - spark);
             state.lastCoinResult = [{ face: 'tails', label: 'SKULL' }];
             state.lastFeedback = `COIN AMP TAILS (-${spark} HP spark)!`;
           }
         } else if (slot.id === 'jam') {
-          const idxLive = state.enemyChambers.indexOf('live', state.enemyChamberIdx);
-          if (idxLive !== -1) {
-            state.enemyChambers[idxLive] = 'blank';
+          const hadStance = state.enemyStance !== 'none' || (state.dampenerActive && !state.dampenerBroken);
+          let ejected = false;
+          if (!hadStance) {
+            const idxLive = state.enemyChambers.indexOf('live', state.enemyChamberIdx);
+            if (idxLive !== -1) {
+              state.enemyChambers[idxLive] = 'blank';
+              ejected = true;
+            }
           }
+          state.enemyStance = 'none';
           state.dampenerBroken = true;
-          slot.locked = true;
           state.enemyHp = Math.max(0, state.enemyHp - effVal);
-          state.lastFeedback = `JAMMED chamber (${idxLive !== -1 ? '1 LIVE -> BLANK' : 'Armor cracked'}) + ${effVal} DMG!`;
+          state.lastFeedback = hadStance
+            ? `SHATTERED enemy stance + ${effVal} DMG!`
+            : `JAMMED chamber (${ejected ? '1 LIVE -> BLANK' : 'No Live'}) + ${effVal} DMG!`;
         } else if (slot.id === 'odd_fang') {
           state.dampenerBroken = true;
           let dmg = effVal * 2 + 4;
           if (state.relics.includes('void_spark')) dmg = Math.round(dmg * 1.2);
-          const heal = Math.min(state.maxHp - state.hp, Math.min(6, effVal));
+          const reflect =
+            state.enemyStance === 'mirror_core'
+              ? 11
+              : state.enemyStance === 'spike_counter'
+                ? state.floor >= 3
+                  ? 10
+                  : 8
+                : 0;
+          const heal = Math.min(state.maxHp - state.hp, Math.min(5, effVal));
           state.hp += heal;
+          if (reflect > 0) state.hp = Math.max(0, state.hp - reflect);
           state.enemyHp = Math.max(0, state.enemyHp - dmg);
-          state.lastFeedback = `DRAIN FANG dealt ${dmg} DMG & drained +${heal} HP!`;
+          state.lastFeedback =
+            reflect > 0
+              ? `DRAIN FANG dealt ${dmg}, healed +${heal} — REFLECTED ${reflect} HP!`
+              : `DRAIN FANG dealt ${dmg} DMG & drained +${heal} HP!`;
         }
 
         if (state.hp <= 0) {
@@ -868,12 +993,23 @@ export function applyGambitAction(
           completeEnemyKill(state, nowMs);
           return { handled: true, feedback: state.lastFeedback, sfx: 'fanfare', phaseChanged: state.phase !== prevPhase };
         }
+
+        if (state.enemyId === 'dragon' && !state.bossPhase2 && state.enemyHp <= Math.floor(state.enemyMaxHp * 0.5)) {
+          state.bossPhase2 = true;
+          state.enemyThreatDmg = Math.max(state.enemyThreatDmg, 20);
+          state.enemyStance = 'mirror_core';
+          state.unlockToast = {
+            title: 'GLITCH WYRM ENRAGED!',
+            subtitle: 'Phase 2: Mirror Core & 20 DMG!',
+            untilMs: nowMs + 2400,
+          };
+        }
         return { handled: true, feedback: state.lastFeedback, sfx: 'hit', phaseChanged: false };
       }
 
       if (slot && !slot.used && !slot.locked) {
         state.turns -= 1; // Mismatch tap is free UX guidance
-        const ruleTxt = slot.id === 'buckler' && state.relics.includes('iron_buckler') ? '[<=4]' : slot.rule === 'le3' ? '[<=3]' : slot.rule === 'ge5' ? '[>=5]' : `[${slot.rule.toUpperCase()}]`;
+        const ruleTxt = slot.id === 'buckler' && state.relics.includes('iron_buckler') ? '[<=5]' : slot.rule === 'le4' ? '[<=4]' : slot.rule === 'ge5' ? '[>=5]' : `[${slot.rule.toUpperCase()}]`;
         const valNote = die && !die.used ? `d${die.sides}=${die.value}` : 'none';
         state.lastFeedback = `Mismatch: ${slot.name} requires ${ruleTxt}, selected ${valNote}.`;
         return { handled: true, feedback: state.lastFeedback, sfx: 'confirm', phaseChanged: false };
@@ -881,22 +1017,30 @@ export function applyGambitAction(
     }
 
     if (verb === 'end_turn') {
-      const fadedAmp = state.coinAmpActive;
       const shell = state.enemyChambers[state.enemyChamberIdx] ?? 'blank';
       state.enemyChamberIdx += 1;
       if (state.enemyChamberIdx >= state.enemyChambers.length) {
-        const extra = state.activeJevMutations.includes('rigged_edge') && state.enemyId === 'dragon' ? 1 : 0;
+        const extra = state.bossMutator === 'loaded_barrel' || (state.activeJevMutations.includes('rigged_edge') && state.enemyId === 'dragon') ? 1 : 0;
         state.enemyChambers = buildChambers(state, 2 + extra, 1);
         state.enemyChamberIdx = 0;
       }
       state.enemyPeek = state.relics.includes('solar_ember') ? (state.enemyChambers[state.enemyChamberIdx] ?? null) : null;
 
       if (shell === 'live') {
-        const pierce = state.activeJevMutations.includes('pierce_shell') ? Math.floor(state.enemyThreatDmg * 0.25) : 0;
+        let siphonNote = '';
+        if (state.enemyId === 'dragon' && state.bossMutator === 'shield_siphon' && state.shield > 0) {
+          const stolen = Math.min(state.shield, Math.ceil(state.shield * 0.5));
+          const heal = Math.min(8, stolen);
+          state.shield -= stolen;
+          state.enemyHp = Math.min(state.enemyMaxHp, state.enemyHp + heal);
+          siphonNote = ` Siphoned ${stolen} Shield (+${heal} HP)!`;
+        }
+        const piercePct = state.enemyStance === 'shield_breach' ? 0.6 : state.activeJevMutations.includes('pierce_shell') ? 0.25 : 0;
+        const pierce = Math.floor(state.enemyThreatDmg * piercePct);
         const shieldable = state.enemyThreatDmg - pierce;
         const blocked = Math.min(state.shield, shieldable);
         const take = pierce + (shieldable - blocked);
-        state.shield = Math.max(0, state.shield - shieldable);
+        state.shield = Math.floor(Math.max(0, state.shield - shieldable) / 2);
         state.hp = Math.max(0, state.hp - take);
         if (state.hp <= 0) {
           state.dead = true;
@@ -905,24 +1049,27 @@ export function applyGambitAction(
           state.lastFeedback = `${state.enemyName} fired LIVE shell (${take} HP) — HERO FELL!`;
           return { handled: true, feedback: state.lastFeedback, sfx: 'hit', phaseChanged: true };
         }
-        state.enemyThreatDmg = Math.min(22, state.enemyThreatDmg + 1);
+        state.enemyThreatDmg = Math.min(26, state.enemyThreatDmg + 1);
+        state.enemyTurn += 1;
+        updateEnemyStance(state);
         const rollMsg = rollCombatPool(state);
         if (state.enemyHp <= 0 && !state.dead && !state.finished) {
           completeEnemyKill(state, nowMs, rollMsg);
           return { handled: true, feedback: state.lastFeedback, sfx: 'fanfare', phaseChanged: state.phase !== prevPhase };
         }
-        const ampNote = fadedAmp ? ' Unused Coin Amp faded.' : '';
-        state.lastFeedback = `${state.enemyName} fired LIVE! Blocked ${blocked}, took ${take} HP.${rollMsg ? ` ${rollMsg}` : ''}${ampNote}`;
+        state.lastFeedback = `${state.enemyName} fired LIVE! Blocked ${blocked}, took ${take} HP.${siphonNote}${rollMsg ? ` ${rollMsg}` : ''}`;
         return { handled: true, feedback: state.lastFeedback, sfx: 'hit', phaseChanged: state.phase !== prevPhase };
       }
 
+      state.shield = Math.floor(state.shield / 2);
+      state.enemyTurn += 1;
+      updateEnemyStance(state);
       const rollMsg = rollCombatPool(state);
       if (state.enemyHp <= 0 && !state.dead && !state.finished) {
         completeEnemyKill(state, nowMs, rollMsg);
         return { handled: true, feedback: state.lastFeedback, sfx: 'fanfare', phaseChanged: state.phase !== prevPhase };
       }
-      const ampNote = fadedAmp ? ' Unused Coin Amp faded.' : '';
-      state.lastFeedback = `${state.enemyName} clicked a BLANK shell (0 DMG)!${rollMsg ? ` ${rollMsg}` : ''}${ampNote}`;
+      state.lastFeedback = `${state.enemyName} clicked a BLANK shell (0 DMG)!${rollMsg ? ` ${rollMsg}` : ''}`;
       return { handled: true, feedback: state.lastFeedback, sfx: 'confirm', phaseChanged: state.phase !== prevPhase };
     }
   }
@@ -1181,15 +1328,22 @@ export function buildGambitOpenUI(state: GambitRunState): string {
         .join(', ') +
       ']';
     const relicWord = state.relics.length === 1 ? 'RELIC' : 'RELICS';
-    const mutBanner =
-      state.activeJevMutations.length > 0
-        ? `tagRow = Tag("ACTIVE TWIST: ${esc(state.activeJevMutations[state.activeJevMutations.length - 1].toUpperCase())}", "warning")`
-        : `tagRow = Tag("${state.relics.length} ${relicWord} • SKULLS ${state.skulls}/3", "info")`;
+    const mutDesc =
+      state.floor >= 4 && state.bossMutator !== 'none'
+        ? state.bossMutator === 'anti_even'
+          ? 'Glitch Wyrm blocks EVEN attacks until you break it with [>=5] Jam or Drain Fang!'
+          : state.bossMutator === 'shield_siphon'
+            ? 'Glitch Wyrm drains 50% Shield as Boss HP when Live shells hit!'
+            : 'Glitch Wyrm loads an extra Live shell next floor!'
+        : '';
+    const bossCallout = mutDesc
+      ? `bossWarn = Callout("JEV BOSS ADAPTATION", "${esc(mutDesc)}", "danger")`
+      : `bossWarn = Tag("${state.relics.length} ${relicWord} • SKULLS ${state.skulls}/3", "info")`;
     return [
-      'root = Stack([mapHdr, vitalsBar, tagRow, doorList], 10)',
+      'root = Stack([mapHdr, vitalsBar, bossWarn, doorList], 10)',
       `mapHdr = CardHeader("FLOOR ${state.floor} CROSSROADS", "${esc(state.lastFeedback)}", "${state.gold}g")`,
       `vitalsBar = ProgressBar("HERO HP", ${state.hp}, ${state.maxHp}, 10, "${state.hp < 18 ? 'danger' : 'success'}", true)`,
-      mutBanner,
+      bossCallout,
       `doorList = ChoiceList("map_doors", ${optsLit}, @GameAction("map_pick", "door", "select"))`,
     ].join('\n');
   }
@@ -1208,8 +1362,9 @@ export function buildGambitOpenUI(state: GambitRunState): string {
       state.slots
         .map((s) => {
           const canFit = Boolean(selectedDie && !selectedDie.used && !s.used && !s.locked && slotRuleMatches(selectedDie.value, s, state.relics));
-          const ruleTxt = s.id === 'buckler' && state.relics.includes('iron_buckler') ? '[<=4]' : s.rule === 'le3' ? '[<=3]' : s.rule === 'ge5' ? '[>=5]' : `[${s.rule.toUpperCase()}]`;
-          return `{id: "${s.id}", name: "${s.name}", rule: "${ruleTxt}", formula: "${esc(slotFormulaLabel(s, state))}", used: ${s.used}, locked: ${s.locked}, highlighted: ${canFit}, tone: "${s.tone}", action: @GameAction("slot_use", "${s.id}", "${state.selectedDieIndex}")}`;
+          const ruleTxt = s.id === 'buckler' && state.relics.includes('iron_buckler') ? '[<=5]' : s.rule === 'le4' ? '[<=4]' : s.rule === 'ge5' ? '[>=5]' : `[${s.rule.toUpperCase()}]`;
+          const pill = canFit ? slotLivePill(s, state, selectedDie) : '';
+          return `{id: "${s.id}", name: "${s.name}", rule: "${ruleTxt}", formula: "${esc(slotFormulaLabel(s, state))}", pill: "${esc(pill)}", used: ${s.used}, locked: ${s.locked}, highlighted: ${canFit}, tone: "${s.tone}", action: @GameAction("slot_use", "${s.id}", "${state.selectedDieIndex}")}`;
         })
         .join(', ') +
       ']';
@@ -1221,23 +1376,29 @@ export function buildGambitOpenUI(state: GambitRunState): string {
         .join(', ') +
       ']';
 
-    const subtitleText =
-      state.dampenerActive && !state.dampenerBroken
-        ? 'EVEN DAMPENER ACTIVE: Socket [>=5] or [ODD] to break!'
-        : state.activeJevMutations.includes('pierce_shell')
-          ? 'PIERCE ACTIVE: 25% of Live Hits bypass Shield!'
-          : '1. Tap Die  2. Tap Highlighted Slot  3. End Turn';
+    const stanceLabel =
+      state.enemyStance === 'mirror_core'
+        ? 'MIRROR CORE: Attacks reflect 11 HP! [>=5] breaks!'
+        : state.enemyStance === 'spike_counter'
+          ? `SPIKE COUNTER: Attacks reflect ${state.floor >= 3 ? 10 : 8} HP! [>=5] breaks!`
+          : state.enemyStance === 'shield_breach'
+            ? 'BREACH: Live pierces 60% Shield! [>=5] breaks!'
+            : state.enemyId === 'dragon' && state.bossMutator === 'anti_even' && !state.dampenerBroken
+              ? 'ANTI-EVEN FIREWALL: Even attacks 0 DMG! [>=5] breaks!'
+              : state.enemyId === 'dragon' && state.bossMutator === 'shield_siphon'
+                ? 'SIPHON MATRIX: Live steals 50% Shield!'
+                : 'Tap Die -> Tap Gold Slot -> End Turn';
 
     return [
-      'root = Stack([combatHdr, enemyHp, heroRow, chamber, slotBoard, diceTray, endBtn], 8)',
+      'root = Stack([combatHdr, enemyHp, heroRow, chamber, slotBoard, diceTray, endBtn], 6)',
       `combatHdr = CardHeader("${esc(state.enemyName)}", "${esc(state.lastFeedback)}", "F${state.floor}/${state.maxFloors}")`,
       `enemyHp = ProgressBar("ENEMY HP", ${state.enemyHp}, ${state.enemyMaxHp}, 10, "danger", true)`,
       'heroRow = Row([heroHp, shieldBar], 8)',
-      `heroHp = ProgressBar("HERO HP", ${state.hp}, ${state.maxHp}, 8, "success", true)`,
+      `heroHp = ProgressBar("HERO HP", ${state.hp}, ${state.maxHp}, 6, "${state.hp < 16 ? 'danger' : 'success'}", true)`,
       `shieldBar = ProgressBar("SHIELD", ${state.shield}, ${Math.max(30, state.shield)}, 6, "info", true)`,
-      `chamber = ChamberRack(${liveLeft}, ${blankLeft}, ${state.enemyPeek ? `"${state.enemyPeek}"` : 'null'}, ${state.enemyThreatDmg}, "ENEMY CHAMBER", "${esc(subtitleText)}")`,
+      `chamber = ChamberRack(${liveLeft}, ${blankLeft}, ${state.enemyPeek ? `"${state.enemyPeek}"` : 'null'}, ${state.enemyThreatDmg}, "ENEMY CHAMBER", "${esc(stanceLabel)}")`,
       `slotBoard = SlotBoard(${slotsLit}, "TACTICAL SLOTS", "${esc(selectedLabel)}")`,
-      `diceTray = DiceTray(${diceLit}, null, "ROLLED DICE POOL", null, "Tap an unused die to switch selection", ${state.selectedDieIndex})`,
+      `diceTray = DiceTray(${diceLit}, null, "ROLLED DICE POOL", null, null, ${state.selectedDieIndex})`,
       `endBtn = Button("END TURN (FIRE ENEMY SHELL)", @GameAction("end_turn", "combat", "fire"), "danger")`,
     ].join('\n');
   }

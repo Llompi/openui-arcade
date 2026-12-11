@@ -12,7 +12,7 @@ import {
 } from '../gambitRun.ts';
 import { createSeededRng } from '../rng.ts';
 
-type BotKind = 'smart' | 'spam' | 'random';
+type BotKind = 'smart' | 'smasher' | 'spam' | 'random';
 
 function chooseSmartGambitAction(state: GambitRunState): GambitAction {
   const acts = getLegalGambitActions(state);
@@ -34,27 +34,76 @@ function chooseSmartGambitAction(state: GambitRunState): GambitAction {
   if (state.phase === 'combat') {
     const endTurn = acts.find((a) => a.verb === 'end_turn')!;
     const slots = acts.filter((a) => a.verb === 'slot_use');
-    if (slots.length === 0) {
-      return endTurn;
-    }
-    // Check across all unused dice for best slot priority:
-    const jam = slots.find((s) => s.target === 'jam');
+    const diceSelects = acts.filter((a) => a.verb === 'dice_select');
+    const selectedDie = state.rolledDice[state.selectedDieIndex];
+    const hasUnusedSlot = (id: string) => state.slots.some((s) => s.id === id && !s.used && !s.locked);
+
+    const stanceActive =
+      state.enemyStance !== 'none' ||
+      (state.enemyId === 'dragon' && state.bossMutator === 'anti_even' && !state.dampenerBroken);
     const liveLeft = state.enemyChambers.slice(state.enemyChamberIdx).filter((s) => s === 'live').length;
-    if (jam && (state.dampenerActive && !state.dampenerBroken || liveLeft > 0 && state.shield < state.enemyThreatDmg)) {
-      return jam;
+    const bucklerCap = state.relics.includes('iron_buckler') ? 5 : 4;
+
+    // 1. If stance active or dangerous Live chamber & jam unused, select a >=5 die to Jam/Break
+    if (hasUnusedSlot('jam') && (stanceActive || (liveLeft > 0 && state.shield < state.enemyThreatDmg))) {
+      const jamNow = slots.find((s) => s.target === 'jam');
+      if (jamNow) return jamNow;
+      const ge5Die = diceSelects.find((d) => Number(d.payload) >= 5);
+      if (ge5Die) return ge5Die;
     }
-    const coin = slots.find((s) => s.target === 'coin_amp');
-    const unusedDice = state.rolledDice.filter((d) => !d.used).length;
-    if (coin && unusedDice >= 2) return coin;
-    if (state.shield < state.enemyThreatDmg && liveLeft > 0) {
-      const buckler = slots.find((s) => s.target === 'buckler');
-      if (buckler) return buckler;
+
+    // 2. If spike/mirror reflect stance is STILL active, do NOT attack — charge Buckler / Coin Amp or End Turn
+    const reflectActive = state.enemyStance === 'spike_counter' || state.enemyStance === 'mirror_core';
+
+    // 3. Raise shield if enemy might fire LIVE and shield < threat
+    if (hasUnusedSlot('buckler') && state.enemyPeek !== 'blank' && liveLeft > 0 && state.shield < state.enemyThreatDmg) {
+      const buckNow = slots.find((s) => s.target === 'buckler');
+      if (buckNow && selectedDie && selectedDie.value <= bucklerCap) return buckNow;
+      const lowDie = diceSelects.find((d) => Number(d.payload) <= bucklerCap);
+      if (lowDie) return lowDie;
     }
-    const fang = slots.find((s) => s.target === 'odd_fang');
-    if (fang) return fang;
-    const fire = slots.find((s) => s.target === 'firebrand');
-    if (fire) return fire;
-    return slots[0];
+
+    // 4. Flip Coin Amp using weakest unused die when we have another strong die and healthy HP
+    const unusedCount = state.rolledDice.filter((d) => !d.used).length;
+    if (hasUnusedSlot('coin_amp') && !state.coinAmpActive && state.hp >= 18 && unusedCount >= 2) {
+      const coinNow = slots.find((s) => s.target === 'coin_amp');
+      if (coinNow && selectedDie && (selectedDie.value <= 3 || reflectActive)) return coinNow;
+      const oddLow = diceSelects.find((d) => Number(d.payload) % 2 === 1 && Number(d.payload) <= 3);
+      if (oddLow && !reflectActive) return oddLow;
+    }
+
+    // 5. Attack safely ONLY when reflect stance is broken (or enemy HP is low enough to kill in 1 hit safely)
+    if (!reflectActive) {
+      const fang = slots.find((s) => s.target === 'odd_fang');
+      if (fang) return fang;
+      const oddDie = hasUnusedSlot('odd_fang') && diceSelects.find((d) => Number(d.payload) % 2 === 1);
+      if (oddDie) return oddDie;
+
+      const firewallBlocksEven = state.enemyId === 'dragon' && state.bossMutator === 'anti_even' && !state.dampenerBroken;
+      if (hasUnusedSlot('firebrand')) {
+        const bestAttackDie = diceSelects.find((d) => {
+          const v = Number(d.payload);
+          return !firewallBlocksEven || v % 2 === 1;
+        });
+        if (selectedDie && (!firewallBlocksEven || selectedDie.value % 2 === 1)) {
+          const evenSelect = !firewallBlocksEven && selectedDie.value % 2 !== 0 ? diceSelects.find((d) => Number(d.payload) % 2 === 0) : undefined;
+          if (evenSelect) return evenSelect;
+          const fire = slots.find((s) => s.target === 'firebrand');
+          if (fire) return fire;
+        } else if (bestAttackDie) {
+          return bestAttackDie;
+        }
+      }
+    }
+
+    // Fallback: charge remaining non-suicidal utility slots (avoid wasting 0-dmg EVEN firebrand on firewall)
+    const buckFallback = slots.find((s) => s.target === 'buckler');
+    if (buckFallback) return buckFallback;
+    if (!reflectActive && !(state.enemyId === 'dragon' && state.bossMutator === 'anti_even' && !state.dampenerBroken && selectedDie && selectedDie.value % 2 === 0)) {
+      const safeSlot = slots.find((s) => s.target !== 'coin_amp' || state.hp >= 22);
+      if (safeSlot) return safeSlot;
+    }
+    return endTurn;
   }
   if (state.phase === 'wager') {
     if (state.wagerPeek === 'live') return acts.find((a) => a.verb === 'wager_dealer') ?? acts[0];
@@ -92,6 +141,14 @@ function chooseSmartGambitAction(state: GambitRunState): GambitAction {
   return acts[0];
 }
 
+function chooseSmasherGambitAction(state: GambitRunState): GambitAction {
+  const acts = getLegalGambitActions(state);
+  if (state.phase === 'combat') {
+    return acts.find((a) => a.verb === 'slot_use') ?? acts.find((a) => a.verb === 'end_turn') ?? acts[0];
+  }
+  return acts[0];
+}
+
 function chooseSpamGambitAction(state: GambitRunState): GambitAction {
   const acts = getLegalGambitActions(state);
   return (
@@ -107,29 +164,32 @@ function chooseSpamGambitAction(state: GambitRunState): GambitAction {
 function simulateGambitRun(bot: BotKind, seed: number): GambitRunState {
   const state = createInitialGambitRun(seed);
   const rng = createSeededRng(seed * 997 + 13);
-  for (let step = 0; step < 160 && !state.finished; step++) {
+  for (let step = 0; step < 300 && !state.finished; step++) {
     const acts = getLegalGambitActions(state);
     if (acts.length === 0) break;
     const action =
       bot === 'smart'
         ? chooseSmartGambitAction(state)
-        : bot === 'spam'
-          ? chooseSpamGambitAction(state)
-          : acts[Math.floor(rng() * acts.length) % acts.length];
+        : bot === 'smasher'
+          ? chooseSmasherGambitAction(state)
+          : bot === 'spam'
+            ? chooseSpamGambitAction(state)
+            : acts[Math.floor(rng() * acts.length) % acts.length];
     applyGambitAction(state, action.verb, action.target, action.payload);
   }
   return state;
 }
 
 describe('SILICON GAMBIT balance, mortality, anti-spam & OpenUI validity', () => {
-  it('enforces real mortality, zero timeouts, skill gap >= 25%, and active Jev mutations across 180 runs', () => {
+  it('enforces real mortality, zero timeouts, smart > smasher/spam/random across 240 runs', () => {
     const stats: Record<BotKind, { wins: number; deaths: number; timeouts: number; jev: number; floorSum: number }> = {
       smart: { wins: 0, deaths: 0, timeouts: 0, jev: 0, floorSum: 0 },
+      smasher: { wins: 0, deaths: 0, timeouts: 0, jev: 0, floorSum: 0 },
       spam: { wins: 0, deaths: 0, timeouts: 0, jev: 0, floorSum: 0 },
       random: { wins: 0, deaths: 0, timeouts: 0, jev: 0, floorSum: 0 },
     };
 
-    for (const bot of ['smart', 'spam', 'random'] as const) {
+    for (const bot of ['smart', 'smasher', 'spam', 'random'] as const) {
       for (let i = 1; i <= 60; i++) {
         const res = simulateGambitRun(bot, i * 37 + 19);
         if (res.won) stats[bot].wins += 1;
@@ -141,23 +201,28 @@ describe('SILICON GAMBIT balance, mortality, anti-spam & OpenUI validity', () =>
     }
 
     expect(stats.smart.timeouts).toBe(0);
+    expect(stats.smasher.timeouts).toBe(0);
     expect(stats.spam.timeouts).toBe(0);
     expect(stats.random.timeouts).toBe(0);
 
     const smartWinPct = (stats.smart.wins / 60) * 100;
+    const smasherWinPct = (stats.smasher.wins / 60) * 100;
+    const smasherDeathPct = (stats.smasher.deaths / 60) * 100;
     const spamWinPct = (stats.spam.wins / 60) * 100;
     const randWinPct = (stats.random.wins / 60) * 100;
     const randDeathPct = (stats.random.deaths / 60) * 100;
     const spamDeathPct = (stats.spam.deaths / 60) * 100;
     const avgSmartJev = stats.smart.jev / 60;
 
-    // Report exact numbers cleanly on failure too
+    expect(smasherWinPct, `smasher win %=${smasherWinPct} too high (button smashing won)`).toBeLessThanOrEqual(15);
+    expect(smasherDeathPct, `smasher death %=${smasherDeathPct}`).toBeGreaterThanOrEqual(80);
+    expect(smartWinPct - smasherWinPct, `smart=${smartWinPct}% vs smasher=${smasherWinPct}%`).toBeGreaterThanOrEqual(35);
     expect(randDeathPct, `random death %=${randDeathPct}`).toBeGreaterThanOrEqual(60);
     expect(spamDeathPct, `spam death %=${spamDeathPct}`).toBeGreaterThanOrEqual(70);
-    expect(spamWinPct, `spam win %=${spamWinPct}`).toBeLessThanOrEqual(20);
-    expect(smartWinPct, `smart win %=${smartWinPct} (rand=${randWinPct}%)`).toBeGreaterThanOrEqual(40);
-    expect(smartWinPct, `smart win %=${smartWinPct} too trivial`).toBeLessThanOrEqual(90);
-    expect(smartWinPct - randWinPct, `smart=${smartWinPct}% vs rand=${randWinPct}%`).toBeGreaterThanOrEqual(25);
+    expect(spamWinPct, `spam win %=${spamWinPct}`).toBeLessThanOrEqual(5);
+    expect(randWinPct, `random win %=${randWinPct}`).toBeLessThanOrEqual(10);
+    expect(smartWinPct, `smart win %=${smartWinPct} (rand=${randWinPct}%)`).toBeGreaterThanOrEqual(45);
+    expect(smartWinPct, `smart win %=${smartWinPct} too trivial`).toBeLessThanOrEqual(85);
     expect(avgSmartJev, `avgSmartJev=${avgSmartJev}`).toBeGreaterThanOrEqual(0.5);
   });
 
@@ -267,5 +332,54 @@ describe('SILICON GAMBIT balance, mortality, anti-spam & OpenUI validity', () =>
     applyGambitAction(f, 'opener_pick', 'iron_buckler', 'upright');
     expect(f.maxHp).toBe(44);
     expect(f.hp).toBe(44);
+  });
+
+  it('enforces Spike Counter reflection, Jam stance shatter, persistent Coin Amp, Floor 4 bossMutator, and Boss Phase 2 enrage', () => {
+    const s = createInitialGambitRun(55);
+    applyGambitAction(s, 'opener_pick', 'solar_ember', 'upright');
+    expect(s.phase).toBe('combat');
+
+    // End turn 1 -> turn 2 activates SPIKE COUNTER on Volt Sentinel
+    applyGambitAction(s, 'end_turn', 'combat', 'fire');
+    expect(s.enemyStance).toBe('spike_counter');
+
+    // Attacking into Spike Counter reflects 8 HP
+    const hpBeforeSpike = s.hp;
+    s.rolledDice = [{ sides: 6, value: 4, used: false }, { sides: 6, value: 5, used: false }, { sides: 6, value: 2, used: false }];
+    s.selectedDieIndex = 0;
+    s.slots.forEach((sl) => { sl.used = false; });
+    applyGambitAction(s, 'slot_use', 'firebrand', '0');
+    expect(s.hp).toBe(hpBeforeSpike - 8);
+
+    // Jam [>=5] shatters SPIKE COUNTER cleanly and clears stance
+    applyGambitAction(s, 'slot_use', 'jam', '1');
+    expect(s.enemyStance).toBe('none');
+
+    // Coin Amp persistence across end_turn
+    s.coinAmpActive = true;
+    applyGambitAction(s, 'end_turn', 'combat', 'fire');
+    expect(s.coinAmpActive).toBe(true);
+
+    // Floor 4 Crossroads populates bossMutator + JEV BOSS ADAPTATION callout
+    s.floor = 3;
+    s.phase = 'combat';
+    s.enemyHp = 1;
+    s.slotBias.even = 5;
+    s.rolledDice = [{ sides: 6, value: 4, used: false }];
+    s.slots.forEach((sl) => { sl.used = false; });
+    applyGambitAction(s, 'slot_use', 'firebrand', '0');
+    expect(s.phase).toBe('map');
+    expect(s.floor).toBe(4);
+    expect(s.bossMutator).toBe('anti_even');
+    expect(buildGambitOpenUI(s)).toContain('JEV BOSS ADAPTATION');
+
+    // Floor 5 Boss Phase 2 triggers at <=50% HP
+    applyGambitAction(s, 'map_pick', 'boss', 'boss');
+    s.enemyHp = Math.floor(s.enemyMaxHp / 2) + 2;
+    s.rolledDice = [{ sides: 6, value: 5, used: false }];
+    s.slots.forEach((sl) => { sl.used = false; });
+    applyGambitAction(s, 'slot_use', 'firebrand', '0');
+    expect(s.bossPhase2).toBe(true);
+    expect(s.enemyStance).toBe('mirror_core');
   });
 });
