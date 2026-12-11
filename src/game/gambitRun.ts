@@ -114,8 +114,8 @@ const OPENER_CARDS: GambitCardDef[] = [
     id: 'solar_ember',
     numeral: 'XIX',
     name: 'SOLAR EMBER',
-    effect: '+2 Firebrand DMG & Peek Shells',
-    revEffect: '+4 Firebrand & Peek (-5 Max HP)',
+    effect: 'Attack: +2 Fire DMG & reveal next enemy shell',
+    revEffect: 'Attack: +4 Fire & peek (-5 Max HP)',
     curse: '-5 Max HP',
     tone: 'warning',
   },
@@ -123,8 +123,8 @@ const OPENER_CARDS: GambitCardDef[] = [
     id: 'iron_buckler',
     numeral: 'IX',
     name: 'IRON FORTRESS',
-    effect: 'Buckler fits [<=4] & +6 Max HP',
-    revEffect: 'Buckler fits [<=4] & +10 HP',
+    effect: 'Defense: Shield accepts 1-4 & +6 Max HP',
+    revEffect: 'Defense: Shield accepts 1-4 & +10 HP',
     curse: '-15g Tax',
     tone: 'info',
   },
@@ -132,7 +132,7 @@ const OPENER_CARDS: GambitCardDef[] = [
     id: 'loaded_pip',
     numeral: 'XVII',
     name: 'LOADED PIP',
-    effect: 'First Die +2 Value every turn',
+    effect: 'Combo: First rolled die gets +2 every turn',
     revEffect: 'All dice +1 (+1 Cursed d10)',
     curse: 'Cursed d10 burns -4 on 1',
     tone: 'accent',
@@ -1162,11 +1162,11 @@ export function buildGambitOpenUI(state: GambitRunState): string {
         .join(', ') +
       ']';
     return [
-      'root = Stack([hdr, hpBar, pactHand, openerTip], 10)',
-      `hdr = CardHeader("SILICON GAMBIT", "Choose 1 Opening Arcana Pact", "FLOOR 1 NEXT")`,
+      'root = Stack([hdr, goalBox, hpBar, pactHand], 8)',
+      'hdr = CardHeader("SILICON GAMBIT", "Beat 5 Floors & slay the Glitch Wyrm", "FLOOR 1/5")',
+      'goalBox = Callout("HOW TO PLAY", "Roll dice into Attack, Shield & Jam slots before enemy shells fire. Jev adapts to your habits.", "info")',
       `hpBar = ProgressBar("HERO HP • ${state.gold}g", ${state.hp}, ${state.maxHp}, 10, "success", true)`,
-      `pactHand = TarotHand(${cardsLit}, "OPENING PACT (PICK ONE)")`,
-      'openerTip = TextContent("Match rolled dice to gear slots, survive Enemy Chambers, clear 5 Floors.", "muted")',
+      `pactHand = TarotHand(${cardsLit}, "CHOOSE STARTING BUILD (1 OF 3)")`,
     ].join('\n');
   }
 

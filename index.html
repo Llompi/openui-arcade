@@ -27,18 +27,20 @@
           <span class="flame">🔥</span>
           <div class="brand-text">
             <strong>OPENUI ARCADE</strong>
-            <span>CANVAS 2D RENDERER × JEV SYSTEM-1</span>
+            <span>ZERO CHATBOX · CANVAS 2D OPENUI LANG × JEV</span>
           </div>
           <span id="mode-pill" class="mode-pill replay">REPLAY MODE</span>
         </div>
 
         <nav class="encounter-nav" id="encounter-nav" aria-label="Encounters">
-          <button type="button" data-encounter="run" class="nav-btn active">1. PLAY RUN</button>
-          <button type="button" id="new-run-btn" class="nav-btn">2. NEW RUN</button>
-          <button type="button" data-encounter="playground" class="nav-btn">3. PLAYGROUND</button>
+          <button type="button" data-encounter="run" class="nav-btn active">PLAY</button>
+          <button type="button" id="new-run-btn" class="nav-btn">NEW RUN</button>
+          <button type="button" data-encounter="playground" class="nav-btn">WIDGET DECK</button>
+          <button type="button" id="inspector-toggle" class="tool-btn active" title="Toggle OpenUI Lang & Jev Inspector">CODE</button>
+          <button type="button" id="settings-toggle" class="tool-btn mobile-only" title="Display & Audio Settings">⚙</button>
         </nav>
 
-        <div class="controls">
+        <div class="controls" id="settings-controls">
           <select id="theme-select" aria-label="Canvas Theme">
             <option value="rpg16">16-Bit RPG</option>
             <option value="crt">Cyberpunk CRT</option>
@@ -47,7 +49,6 @@
           </select>
           <button type="button" id="crt-toggle" class="tool-btn active" title="Toggle CRT Scanlines">CRT</button>
           <button type="button" id="audio-toggle" class="tool-btn active" title="Toggle 8-Bit Audio">SFX ON</button>
-          <button type="button" id="inspector-toggle" class="tool-btn active" title="Toggle Inspector Drawer">INSPECTOR</button>
         </div>
       </header>
 
@@ -77,7 +78,7 @@
           />
 
           <div class="stage-hint" id="stage-hint">
-            WASD / Arrows: Move • E / Space: Engage NPC • Tab / Arrows / Enter: Navigate Canvas UI • Wheel: Scroll
+            Zero chatbox · 100% Canvas 2D OpenUI Lang · Jev adapts to your build
           </div>
         </section>
 

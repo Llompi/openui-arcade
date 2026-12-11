@@ -20,6 +20,8 @@ const themeSelect = document.getElementById('theme-select') as HTMLSelectElement
 const crtToggle = document.getElementById('crt-toggle') as HTMLButtonElement;
 const audioToggle = document.getElementById('audio-toggle') as HTMLButtonElement;
 const inspectorToggle = document.getElementById('inspector-toggle') as HTMLButtonElement;
+const settingsToggle = document.getElementById('settings-toggle') as HTMLButtonElement | null;
+const settingsControls = document.getElementById('settings-controls') as HTMLElement | null;
 const inspectorEl = document.getElementById('inspector') as HTMLElement;
 const modePill = document.getElementById('mode-pill') as HTMLElement;
 const stageHintEl = document.getElementById('stage-hint') as HTMLElement;
@@ -192,9 +194,9 @@ const engine = new ArcadeEngine({
 engine.setTouchMode(isTouchDevice);
 updateTouchControlsVisibility('explore');
 
-if (isTouchDevice) {
+if (isTouchDevice || isNarrowMobile) {
   stageHintEl.textContent =
-    'Tap cards, dice, and slots to play • Swipe to scroll UI';
+    'Zero chatbox · Canvas 2D OpenUI Lang · Tap CODE for live stream';
 }
 
 if (isNarrowMobile) {
@@ -282,6 +284,13 @@ audioToggle.addEventListener('click', () => {
 inspectorToggle.addEventListener('click', () => {
   const hidden = inspectorEl.classList.toggle('hidden');
   inspectorToggle.classList.toggle('active', !hidden);
+  resizeCanvas();
+});
+
+settingsToggle?.addEventListener('click', () => {
+  if (!settingsControls) return;
+  const open = settingsControls.classList.toggle('open');
+  settingsToggle.classList.toggle('active', open);
   resizeCanvas();
 });
 

@@ -130,6 +130,10 @@ select {
   flex-wrap: wrap;
 }
 
+.mobile-only {
+  display: none;
+}
+
 .mode-pill {
   font-size: 10px;
   font-weight: 700;
@@ -495,13 +499,29 @@ select {
   .mode-pill {
     margin-left: auto;
   }
-  .encounter-nav,
+  .mobile-only {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .encounter-nav {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 5px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
   .controls {
+    display: none;
     width: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
+  }
+  .controls.open {
+    display: flex;
   }
   .encounter-nav::-webkit-scrollbar,
   .controls::-webkit-scrollbar {
@@ -511,7 +531,11 @@ select {
   .tool-btn,
   select {
     min-height: 34px;
-    padding: 6px 9px;
+    padding: 5px 8px;
+    font-size: 10px;
+  }
+  #inspector-toggle {
+    margin-left: auto;
   }
   #playground-input,
   select {
