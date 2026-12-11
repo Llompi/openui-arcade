@@ -1,7 +1,8 @@
 # 🔥 OPENUI ARCADE — Burn The Chatbox (`SILICON GAMBIT`)
 
 **A native HTML5 Canvas 2D pixel-art renderer (`OpenUICanvasRenderer`) for OpenUI Lang (`@openuidev/lang-core`) — with zero DOM UI inside the game canvas — demonstrated by a 5-floor tactical dice roguelike driven by TypeSafe Jev System-1 (`~typesafe/jev-latest`).**  
-Built for **burnthechat.com** — **Renderer (Firestarter) Track**.
+Built for **burnthechat.com** — **Renderer (Firestarter) Track**.  
+**Live Demo (GitHub Pages):** https://llompi.github.io/openui-arcade/
 
 ![Desktop SILICON GAMBIT Combat & Live OpenUI Lang Inspector](docs/screenshots/desktop-silicon-gambit.png)
 
@@ -91,7 +92,7 @@ npm test
 npm run dev
 ```
 
-Open `http://localhost:5173`. The full game and `WIDGET DECK` playground run locally with `OFFLINE JEV`. Because `npm run build` outputs a standalone static bundle in `dist/`, the app can be hosted directly on Vercel, Cloudflare Pages, Netlify, or GitHub Pages.
+Open `http://localhost:5173`. The full game and `WIDGET DECK` playground run locally with `OFFLINE JEV`. `npm run build` outputs a standalone static bundle in `dist/`, deployed via [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) to https://llompi.github.io/openui-arcade/ (and hostable on Vercel, Cloudflare Pages, or Netlify).
 
 ### Live OpenRouter Mode (Jev System-1 Decisions + Streaming OpenUI)
 
