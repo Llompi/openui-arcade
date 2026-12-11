@@ -99,4 +99,41 @@ describe('ArcadeEngine mobile & touch behaviors', () => {
     expect(engine.engageNearby()).toBe(true);
     expect(engine.getActiveEncounter()).toBe('merchant');
   });
+
+  it('streams initial SILICON GAMBIT opener on first boot, then updates in place on new_run', async () => {
+    const callbacks: Array<() => void> = [];
+    vi.stubGlobal('window', {
+      setInterval: vi.fn((fn: () => void) => {
+        callbacks.push(fn);
+        return callbacks.length;
+      }),
+      clearInterval: vi.fn(),
+    });
+
+    const streamEvents: Array<{ isStreaming: boolean; hasRoot: boolean }> = [];
+    const engine = new ArcadeEngine({
+      onStreamUpdate: (_code, isStreaming, parseResult) => {
+        streamEvents.push({ isStreaming, hasRoot: Boolean(parseResult?.root) });
+      },
+    });
+
+    await engine.enterEncounter('run');
+    expect(streamEvents[0]?.isStreaming).toBe(true);
+    expect(callbacks.length).toBe(1);
+
+    let guard = 0;
+    while (streamEvents.at(-1)?.isStreaming && guard < 100) {
+      callbacks[0]();
+      guard += 1;
+    }
+    expect(streamEvents.at(-1)?.isStreaming).toBe(false);
+    expect(streamEvents.at(-1)?.hasRoot).toBe(true);
+
+    streamEvents.length = 0;
+    const intervalsBeforeNewRun = callbacks.length;
+    await engine.enterEncounter('run', 'new_run');
+    expect(callbacks.length).toBe(intervalsBeforeNewRun);
+    expect(streamEvents.some((e) => e.isStreaming)).toBe(false);
+    expect(streamEvents.at(-1)?.hasRoot).toBe(true);
+  });
 });

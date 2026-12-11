@@ -288,6 +288,7 @@ async function main() {
   const cues = [];
   const actsCompleted = [];
   let liveJevDetected = false;
+  let bossMatrixShown = false;
   let spikeCounterShown = false;
   let crossroadsReached = false;
 
@@ -348,31 +349,73 @@ async function main() {
     };
 
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await setCaption(page, 'OPENUI ARCADE: Live OpenUI Lang streaming directly onto HTML5 Canvas 2D');
     await waitForBadgeOk(page);
-    // Allow initial /api/status check to flip #mode-pill to LIVE OPENROUTER when dev:server is running
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(950);
     liveJevDetected = ((await page.locator('#mode-pill').textContent()) || '').includes('LIVE');
 
     const cBox = await page.locator('#arcade-canvas').boundingBox();
     if (!cBox) throw new Error('Missing #arcade-canvas');
     const metrics = computeCanvasMetrics(cBox);
 
-    // ── ACT 1: Opener Tarot -> Combat & Dynamic SlotBoard Highlighting ──────
-    await setCaption(page, 'OPENUI ARCADE: 31 native Canvas 2D OpenUI components — zero DOM UI inside the stage');
-    await page.waitForTimeout(2800);
+    // ── ACT 1: Instant X Hook — Live Stream, WIDGET DECK, Charts & Themes ──
+    await setCaption(page, 'WIDGET DECK: 31 OpenUI components (6 native game widgets) rendered without DOM');
+    await clickLocator('[data-encounter="playground"]', 'confirm');
+    await waitForBadgeOk(page);
+    await page.waitForTimeout(1500);
+
+    // Click FLIP FATE COINS button inside Widget Deck
+    await glideAndClick(metrics.cBox.x + metrics.innerX + 170, metrics.cBox.y + metrics.innerY + 575, 'coin', 12);
+    await page.waitForTimeout(700);
+
+    // Live edit OpenUI Lang source -> STREAM TO CANVAS
+    await setCaption(page, 'Live OpenUI Lang edit + streaming parser straight into Canvas 2D');
+    const origText = await page.locator('#playground-input').inputValue();
+    await page.locator('#playground-input').fill(origText.replace('SILICON GAMBIT DECK', 'BURN THE CHATBOX!'));
+    await clickLocator('#playground-stream-btn', 'confirm');
+    await waitForBadgeOk(page);
+    await page.waitForTimeout(1500);
+
+    // Show standard OpenUI Charts rendered natively on Canvas 2D (Gauge, LineChart, BarChart)
+    await setCaption(page, 'Native Canvas 2D OpenUI charts: Gauge, LineChart & BarChart inside Boss Threat Matrix');
+    await page.locator('#playground-preset').selectOption('boss-threat-matrix');
+    logCue('confirm');
+    await waitForBadgeOk(page);
+    bossMatrixShown = (await getCode(page)).includes('LineChart(');
+    await page.waitForTimeout(1800);
+
+    // Cycle Themes live
+    await setCaption(page, 'Hot-swapped Canvas themes: Cyberpunk CRT -> Pocket DMG -> 16-Bit RPG');
+    await page.locator('#theme-select').selectOption('crt');
+    logCue('theme');
+    await page.waitForTimeout(1400);
+
+    await page.locator('#theme-select').selectOption('dmg');
+    logCue('theme');
+    await page.waitForTimeout(1400);
+
+    await page.locator('#theme-select').selectOption('rpg16');
+    logCue('theme');
+    await page.waitForTimeout(450);
+    actsCompleted.push('act1-instant-renderer-hook');
+
+    // ── ACT 2: PLAY SILICON GAMBIT — Dynamic SlotBoard & Turn 2 SPIKE COUNTER ──
+    await setCaption(page, 'SILICON GAMBIT: Tactile dice-slot roguelike rendered inside the Canvas');
+    await clickLocator('[data-encounter="run"]', 'click');
+    await waitForBadgeOk(page);
+    await page.waitForTimeout(700);
 
     // Click 1st Tarot card (Solar Ember)
     const openerCardX = metrics.cBox.x + metrics.innerX + metrics.innerW * 0.17;
     for (const dy of [235, 275, 200]) {
-      await glideAndClick(openerCardX, metrics.cBox.y + metrics.innerY + dy, 'confirm');
-      await page.waitForTimeout(240);
+      await glideAndClick(openerCardX, metrics.cBox.y + metrics.innerY + dy, 'confirm', 12);
+      await page.waitForTimeout(220);
       if ((await getCode(page)).includes('end_turn')) break;
     }
     await waitForBadgeOk(page);
-    await setCaption(page, 'Drafted Solar Ember — tap rolled dice to see SlotBoard highlight legal sockets live');
-    await page.waitForTimeout(2200);
+    await setCaption(page, 'Tap rolled dice — SlotBoard lights up playable sockets live');
+    await page.waitForTimeout(1100);
 
-    // Showcase live SlotBoard updates when selecting different dice in ROLLED DICE POOL
     const combatStartCode = await getCode(page);
     const initialSlots = parseSlotMeta(combatStartCode);
     const coords = getCombatCoordinates(metrics, initialSlots.length || 4);
@@ -380,45 +423,34 @@ async function main() {
 
     for (const idx of [1, 2, 0]) {
       if (initialDice.dice[idx] && !initialDice.dice[idx].used) {
-        await glideAndClick(coords.dieCenterX(idx), coords.dieCenterY, 'click');
-        await page.waitForTimeout(1350);
+        await glideAndClick(coords.dieCenterX(idx), coords.dieCenterY, 'click', 12);
+        await page.waitForTimeout(820);
       }
     }
 
-    // Socket 1st playable slot so HP / Shield & OpenUI Lang Stream visibly update
-    const afterSelectCode = await getCode(page);
-    const playable1 = parseSlotMeta(afterSelectCode).filter((s) => s.highlighted);
-    if (playable1.length > 0 && coords.slotPoints[playable1[0].id]) {
-      const pt = coords.slotPoints[playable1[0].id];
-      await glideAndClick(pt.x, pt.y, 'slam');
-      await page.waitForTimeout(1400);
-    }
-    actsCompleted.push('act1-opener-combat-slots');
-
-    // ── ACT 2: Turn 2 Enemy Counter Stance & Branching Crossroads ───────────
-    // Socket one more die before firing Enemy Shell
+    // Socket remaining unused dice cleanly on Turn 1
     for (let tryDie = 0; tryDie < 3; tryDie += 1) {
       const cNow = await getCode(page);
       const dm = parseDiceMeta(cNow);
       const nextIdx = dm.dice.findIndex((d) => !d.used);
       if (nextIdx < 0) break;
       if (nextIdx !== dm.selectedIndex) {
-        await glideAndClick(coords.dieCenterX(nextIdx), coords.dieCenterY, 'click');
-        await page.waitForTimeout(200);
+        await glideAndClick(coords.dieCenterX(nextIdx), coords.dieCenterY, 'click', 10);
+        await page.waitForTimeout(160);
       }
       const sm = parseSlotMeta(await getCode(page)).filter((s) => s.highlighted);
-      const pick = sm.find((s) => s.id === 'buckler' || s.id === 'firebrand') || sm[0];
+      const pick = sm.find((s) => s.id === 'firebrand' || s.id === 'buckler') || sm[0];
       if (pick && coords.slotPoints[pick.id]) {
-        await glideAndClick(coords.slotPoints[pick.id].x, coords.slotPoints[pick.id].y, 'slam');
-        await page.waitForTimeout(450);
+        await glideAndClick(coords.slotPoints[pick.id].x, coords.slotPoints[pick.id].y, 'slam', 10);
+        await page.waitForTimeout(380);
       } else {
         break;
       }
     }
 
-    await setCaption(page, 'Ending turn fires the enemy shell cylinder & reveals defensive counter stances');
+    await setCaption(page, 'Ending turn fires the enemy shell cylinder & reveals defensive stances');
     await clickEndTurn(coords, 'slam');
-    await page.waitForTimeout(450);
+    await page.waitForTimeout(350);
 
     for (let turn = 0; turn < 6; turn += 1) {
       const code = await getCode(page);
@@ -427,8 +459,8 @@ async function main() {
       if (code.includes('SPIKE COUNTER') && !spikeCounterShown) {
         spikeCounterShown = true;
         logCue('alert');
-        await setCaption(page, 'Turn 2 SPIKE COUNTER: attacks reflect 8 HP unless broken with a [>=5] die!');
-        await page.waitForTimeout(2600);
+        await setCaption(page, 'Turn 2 SPIKE COUNTER: attacks reflect 8 HP unless broken with [>=5]!');
+        await page.waitForTimeout(2000);
       }
 
       const curSlots = parseSlotMeta(code);
@@ -440,125 +472,45 @@ async function main() {
         const dState = parseDiceMeta(await getCode(page)).dice[idx];
         if (!dState || dState.used) continue;
         await page.mouse.click(curCoords.dieCenterX(idx), curCoords.dieCenterY);
-        await page.waitForTimeout(90);
+        await page.waitForTimeout(80);
         const sList = parseSlotMeta(await getCode(page)).filter((s) => s.highlighted);
         const prefOrder = spikeActive
           ? ['jam', 'buckler', 'coin_amp']
           : ['jam', 'odd_fang', 'firebrand', 'buckler', 'coin_amp'];
         const chosen = prefOrder.find((id) => sList.some((s) => s.id === id));
         if (chosen && curCoords.slotPoints[chosen]) {
-          await glideAndClick(curCoords.slotPoints[chosen].x, curCoords.slotPoints[chosen].y, chosen === 'firebrand' ? 'slam' : 'click', 8);
-          await page.waitForTimeout(160);
+          await glideAndClick(curCoords.slotPoints[chosen].x, curCoords.slotPoints[chosen].y, chosen === 'firebrand' ? 'slam' : 'click', 7);
+          await page.waitForTimeout(130);
         }
       }
       if ((await getCode(page)).includes('end_turn')) {
         await clickEndTurn(curCoords, 'slam');
-        await page.waitForTimeout(320);
+        await page.waitForTimeout(260);
       }
     }
+    actsCompleted.push('act2-combat-slots-spike-counter');
 
-    // Floor 2 Crossroads
+    // ── ACT 3: Floor 2 Crossroads + Live JEV SYSTEM-1 DIRECTOR Finale ─────
     const mapCode = await getCode(page);
     if (mapCode.includes('map_pick')) {
       crossroadsReached = true;
-      await setCaption(page, 'Floor 2 Crossroads — Jev tracks your slot bias & greed into branching rooms');
-      await page.waitForTimeout(2500);
+      await setCaption(page, 'Floor 2 Crossroads — Jev System-1 adapts to your build live in ~130ms');
+      await page.waitForTimeout(1900);
       for (const yOff of [220, 275, 330, 175]) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + metrics.innerW * 0.4, metrics.cBox.y + metrics.innerY + yOff, 'confirm', 12);
+        await glideAndClick(metrics.cBox.x + metrics.innerX + metrics.innerW * 0.4, metrics.cBox.y + metrics.innerY + yOff, 'boss', 12);
         await page.waitForTimeout(260);
         if (!(await getCode(page)).includes('map_pick')) break;
       }
-      await page.waitForTimeout(1500);
-      const roomCode = await getCode(page);
-      if (roomCode.includes('shrine_pick')) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + 160, metrics.cBox.y + metrics.innerY + 210, 'coin', 12);
-      } else if (roomCode.includes('market_leave')) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + 220, metrics.cBox.y + metrics.innerY + 245, 'coin', 12);
-      } else if (roomCode.includes('wager_dealer')) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + 200, metrics.cBox.y + metrics.innerY + 345, 'coin', 12);
-      } else if (roomCode.includes('skull_cashout')) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + metrics.innerW * 0.72, metrics.cBox.y + metrics.innerY + 255, 'coin', 12);
-      }
-      await page.waitForTimeout(2000);
-    }
-    actsCompleted.push('act2-stances-crossroads');
-
-    // ── ACT 3: WIDGET DECK Live OpenUI Edit + Hot-Swapped Themes ───────────
-    await setCaption(page, 'WIDGET DECK: All 6 custom game widgets running live inside a single Canvas 2D Card');
-    await clickLocator('[data-encounter="playground"]', 'confirm');
-    await waitForBadgeOk(page);
-    await page.waitForTimeout(2800);
-
-    // Click FLIP FATE COINS button inside Widget Deck to trigger instant tactile feedback
-    await glideAndClick(metrics.cBox.x + metrics.innerX + 170, metrics.cBox.y + metrics.innerY + 575, 'coin', 14);
-    await page.waitForTimeout(1500);
-
-    // Live edit OpenUI Lang source -> STREAM TO CANVAS
-    await setCaption(page, 'Live OpenUI Lang edit + streaming parser straight into Canvas 2D');
-    const origText = await page.locator('#playground-input').inputValue();
-    await page.locator('#playground-input').fill(origText.replace('SILICON GAMBIT DECK', 'BURN THE CHATBOX!'));
-    await clickLocator('#playground-stream-btn', 'confirm');
-    await waitForBadgeOk(page);
-    await page.waitForTimeout(2700);
-
-    // Cycle Themes live
-    await setCaption(page, 'Theme swap: Cyberpunk CRT -> Pocket DMG -> 16-Bit RPG');
-    await page.locator('#theme-select').selectOption('crt');
-    logCue('theme');
-    await page.waitForTimeout(2100);
-
-    await page.locator('#theme-select').selectOption('dmg');
-    logCue('theme');
-    await page.waitForTimeout(2100);
-
-    await page.locator('#theme-select').selectOption('rpg16');
-    logCue('theme');
-    await page.waitForTimeout(1200);
-    actsCompleted.push('act3-widget-deck-themes');
-
-    // ── ACT 4: PLAY & Live JEV SYSTEM-1 DIRECTOR Telemetry ─────────────────
-    await setCaption(page, 'JEV SYSTEM-1 DIRECTOR: Real-time probability telemetry shapes enemy mutations');
-    await clickLocator('[data-encounter="run"]', 'click');
-    await waitForBadgeOk(page);
-    await page.waitForTimeout(1800);
-
-    // Trigger one interactive step so Jev Director updates live cleanly
-    for (let i = 0; i < 4; i += 1) {
-      const c = await getCode(page);
-      if (c.includes('end_turn')) {
-        const sc = getCombatCoordinates(metrics, parseSlotMeta(c).length || 4);
-        const sm = parseSlotMeta(c).filter((s) => s.highlighted);
-        if (sm[0] && sc.slotPoints[sm[0].id]) {
-          await glideAndClick(sc.slotPoints[sm[0].id].x, sc.slotPoints[sm[0].id].y, 'slam', 12);
-          await page.waitForTimeout(600);
-        }
-        await clickEndTurn(sc, 'boss');
-        break;
-      }
-      if (c.includes('map_pick')) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + metrics.innerW * 0.4, metrics.cBox.y + metrics.innerY + 220, 'boss', 12);
-        break;
-      }
-      if (c.includes('market_leave')) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + 120, metrics.cBox.y + metrics.innerY + 510, 'confirm', 12);
-      } else if (c.includes('shrine_pick')) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + 160, metrics.cBox.y + metrics.innerY + 210, 'confirm', 12);
-      } else if (c.includes('wager_dealer')) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + 200, metrics.cBox.y + metrics.innerY + 295, 'coin', 12);
-      } else if (c.includes('skull_cashout')) {
-        await glideAndClick(metrics.cBox.x + metrics.innerX + metrics.innerW * 0.72, metrics.cBox.y + metrics.innerY + 255, 'confirm', 12);
-      }
-      await page.waitForTimeout(650);
+      await page.waitForTimeout(1100);
     }
 
-    // Hover over JEV telemetry panel cleanly to draw attention to live bars
     const jevBox = await page.locator('#jev-telemetry').boundingBox();
     if (jevBox) {
-      await page.mouse.move(jevBox.x + jevBox.width * 0.5, jevBox.y + jevBox.height * 0.4, { steps: 16 });
+      await page.mouse.move(jevBox.x + jevBox.width * 0.5, jevBox.y + jevBox.height * 0.4, { steps: 14 });
     }
     await setCaption(page, 'github.com/Llompi/openui-arcade  |  llompi.github.io/openui-arcade');
-    await page.waitForTimeout(3400);
-    actsCompleted.push('act4-jev-telemetry-finale');
+    await page.waitForTimeout(2300);
+    actsCompleted.push('act3-crossroads-jev-finale');
 
     liveJevDetected = liveJevDetected || ((await page.locator('#mode-pill').textContent()) || '').includes('LIVE');
     const durationSec = Number(((Date.now() - videoStartMs) / 1000).toFixed(2));
@@ -586,6 +538,7 @@ async function main() {
           cuesPath,
           durationSec,
           liveJevDetected,
+          bossMatrixShown,
           spikeCounterShown,
           crossroadsReached,
           actsCompleted,

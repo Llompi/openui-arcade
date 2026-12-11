@@ -86,6 +86,7 @@ export class ArcadeEngine {
   gambit: GambitRunState = createInitialGambitRun();
   private lastJevAnswers: Record<string, JevQuestionAnswer> | undefined;
   private pendingFeedback = '';
+  private hasStreamedRunIntro = false;
 
   constructor(callbacks: EngineCallbacks = {}) {
     this.callbacks = callbacks;
@@ -269,8 +270,20 @@ export class ArcadeEngine {
       this.callbacks.onEncounterChange?.('run');
       arcadeAudio.playConfirm();
       const src = buildGambitOpenUI(this.gambit);
-      const parseRes = this.renderer.updateSourceInPlace(src);
-      this.renderer.scrollBy(-9999);
+      const shouldStreamIntro =
+        !this.hasStreamedRunIntro &&
+        actionVerb === 'init' &&
+        this.gambit.turns === 0 &&
+        this.gambit.phase === 'opener';
+      if (shouldStreamIntro) {
+        this.hasStreamedRunIntro = true;
+        this.renderer.scrollBy(-9999);
+        this.streamStaticOpenUI(src, false, 44, 18);
+      } else {
+        const parseRes = this.renderer.updateSourceInPlace(src);
+        this.renderer.scrollBy(-9999);
+        this.callbacks.onStreamUpdate?.(src, false, parseRes, this.latestErrors);
+      }
       const offlineJev = synthesizeOfflineGambitJev(this.gambit);
       this.callbacks.onJevUpdate?.({
         model: 'typesafe-jev-system-1',
@@ -282,7 +295,6 @@ export class ArcadeEngine {
             : `Floor ${this.gambit.floor}/${this.gambit.maxFloors} • Phase ${this.gambit.phase.toUpperCase()} • ${this.gambit.jevMutationsTriggered} Mutations`,
         answers: offlineJev,
       });
-      this.callbacks.onStreamUpdate?.(src, false, parseRes, this.latestErrors);
       if (this.liveAvailable && !this.forceReplay) {
         void this.refreshGambitJevInBackground(actionVerb);
       }
@@ -353,7 +365,7 @@ export class ArcadeEngine {
     this.streamStaticOpenUI(scene.openui);
   }
 
-  streamStaticOpenUI(source: string, instant = false): void {
+  streamStaticOpenUI(source: string, instant = false, chunkSize = 18, intervalMs = 24): void {
     this.cancelStreaming();
     this.renderer.reset();
 
@@ -364,11 +376,11 @@ export class ArcadeEngine {
     }
 
     let cursor = 0;
-    const chunkSize = 18;
+    const stepSize = Math.max(1, chunkSize);
     this.callbacks.onStreamUpdate?.('', true, null, []);
 
     this.replayTimer = window.setInterval(() => {
-      const nextCursor = Math.min(source.length, cursor + chunkSize);
+      const nextCursor = Math.min(source.length, cursor + stepSize);
       const chunk = source.slice(cursor, nextCursor);
       cursor = nextCursor;
       const done = cursor >= source.length;
@@ -378,7 +390,7 @@ export class ArcadeEngine {
         window.clearInterval(this.replayTimer);
         this.replayTimer = null;
       }
-    }, 24);
+    }, Math.max(8, intervalMs));
   }
 
   private stripCodeFences(raw: string): string {
