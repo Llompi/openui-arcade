@@ -118,6 +118,7 @@ export class ArcadeEngine {
   private activeEncounter: EncounterId = 'explore';
   private nearbyEncounter: EncounterKind | null = null;
   private liveAvailable = false;
+  private forceReplay = false;
   private keysDown = new Set<string>();
   private virtualDir = { dx: 0, dy: 0 };
   private walkTarget: { x: number; y: number } | null = null;
@@ -176,8 +177,21 @@ export class ArcadeEngine {
     } catch {
       this.liveAvailable = false;
     }
-    this.callbacks.onStatusChange?.(this.liveAvailable);
+    this.callbacks.onStatusChange?.(this.liveAvailable && !this.forceReplay);
     return this.liveAvailable;
+  }
+
+  setForceReplay(force: boolean): void {
+    this.forceReplay = force;
+    this.callbacks.onStatusChange?.(this.liveAvailable && !this.forceReplay);
+  }
+
+  isForceReplay(): boolean {
+    return this.forceReplay;
+  }
+
+  isLiveMode(): boolean {
+    return this.liveAvailable && !this.forceReplay;
   }
 
   getActiveEncounter(): EncounterId {
@@ -315,9 +329,11 @@ export class ArcadeEngine {
       this.arena.py = Math.min(WORLD_H - 28, ent.y + 24);
     }
 
-    if (this.liveAvailable) {
+    if (this.liveAvailable && !this.forceReplay) {
       const ok = await this.runLiveEncounter(encounter, actionVerb, actionDetail);
       if (ok) return;
+      // If cancelled because the user navigated away, do not overwrite with a replay
+      if (this.activeEncounter !== encounter) return;
     }
 
     const scene =
@@ -356,6 +372,12 @@ export class ArcadeEngine {
     }, 24);
   }
 
+  private stripCodeFences(raw: string): string {
+    return raw
+      .replace(/^```[a-zA-Z0-9_-]*\s*\r?\n/, '')
+      .replace(/\r?\n```\s*$/, '');
+  }
+
   private async runLiveEncounter(
     encounter: EncounterKind,
     actionVerb: string,
@@ -364,6 +386,7 @@ export class ArcadeEngine {
     const controller = new AbortController();
     this.streamAbort = controller;
     this.renderer.reset();
+    this.renderer.setLoadingMessage('JEV SYSTEM-1 DECIDING');
     this.callbacks.onStreamUpdate?.('', true, null, []);
 
     const stateSnapshot = {
@@ -400,11 +423,21 @@ export class ArcadeEngine {
         answers: jevData.answers,
       };
       this.callbacks.onJevUpdate?.(jevResult);
+      this.renderer.setLoadingMessage(`JEV ${jevResult.latencyMs}MS • STREAMING UI`);
     } catch (err) {
-      if (controller.signal.aborted) return true;
+      if (this.streamAbort !== controller) return true;
       console.warn('Live Jev call failed, falling back to replay:', err);
       return false;
     }
+
+    let gotFirstToken = false;
+    let timedOutTTFT = false;
+    const ttftTimer = window.setTimeout(() => {
+      if (!gotFirstToken) {
+        timedOutTTFT = true;
+        controller.abort();
+      }
+    }, 5000);
 
     try {
       const streamRes = await fetch('/api/openui/stream', {
@@ -427,6 +460,7 @@ export class ArcadeEngine {
       const reader = streamRes.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
+      let rawAccum = '';
 
       while (true) {
         const { value, done } = await reader.read();
@@ -443,27 +477,43 @@ export class ArcadeEngine {
             .trim();
           if (!dataLine) continue;
           if (block.includes('event: done')) {
-            const finalRes = this.renderer.appendChunk('', true);
-            this.callbacks.onStreamUpdate?.(this.renderer.getSource(), false, finalRes, this.latestErrors);
-            return true;
+            window.clearTimeout(ttftTimer);
+            const cleaned = this.stripCodeFences(rawAccum);
+            const finalRes = this.renderer.setSource(cleaned, true);
+            this.callbacks.onStreamUpdate?.(cleaned, false, finalRes, this.latestErrors);
+            return Boolean(finalRes.root);
           }
           try {
             const payload = JSON.parse(dataLine) as { token?: string };
             if (payload.token) {
-              const res = this.renderer.appendChunk(payload.token, false);
-              this.callbacks.onStreamUpdate?.(this.renderer.getSource(), true, res, this.latestErrors);
+              if (!gotFirstToken) {
+                gotFirstToken = true;
+                window.clearTimeout(ttftTimer);
+              }
+              rawAccum += payload.token;
+              const cleaned = this.stripCodeFences(rawAccum);
+              const res = this.renderer.setSource(cleaned, false);
+              this.callbacks.onStreamUpdate?.(cleaned, true, res, this.latestErrors);
             }
           } catch {
             // ignore keepalive
           }
         }
       }
-      const finalRes = this.renderer.appendChunk('', true);
-      this.callbacks.onStreamUpdate?.(this.renderer.getSource(), false, finalRes, this.latestErrors);
-      return true;
+      window.clearTimeout(ttftTimer);
+      const cleaned = this.stripCodeFences(rawAccum);
+      const finalRes = this.renderer.setSource(cleaned, true);
+      this.callbacks.onStreamUpdate?.(cleaned, false, finalRes, this.latestErrors);
+      return Boolean(finalRes.root);
     } catch (err) {
-      if (controller.signal.aborted) return true;
-      console.warn('Live OpenUI stream failed, falling back to replay:', err);
+      window.clearTimeout(ttftTimer);
+      if (this.streamAbort !== controller && !timedOutTTFT) return true;
+      console.warn(
+        timedOutTTFT
+          ? 'OpenUI stream TTFT exceeded 5s, falling back to replay'
+          : 'Live OpenUI stream failed, falling back to replay:',
+        err,
+      );
       return false;
     }
   }

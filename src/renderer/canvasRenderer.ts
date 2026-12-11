@@ -114,6 +114,7 @@ export class OpenUICanvasRenderer {
 
   private hitBoxes: HitBox[] = [];
   private draggingSlider: HitBox | null = null;
+  private loadingMessage = 'AWAITING ENCOUNTER UI...';
   private lastStreamAt = 0;
   private lastViewport: Rect = { x: 0, y: 0, w: 640, h: 480 };
   private gamepadPrevButtons: boolean[] = [];
@@ -158,6 +159,10 @@ export class OpenUICanvasRenderer {
     this.crtEnabled = enabled;
   }
 
+  setLoadingMessage(msg: string): void {
+    this.loadingMessage = msg;
+  }
+
   isCRT(): boolean {
     return this.crtEnabled;
   }
@@ -173,6 +178,7 @@ export class OpenUICanvasRenderer {
     this.inputState.hoveredId = null;
     this.inputState.activeInputId = null;
     this.draggingSlider = null;
+    this.loadingMessage = 'AWAITING ENCOUNTER UI...';
     this.options.onActiveInputChange?.(null);
     this.parser = createStreamingParser(arcadeJSONSchema, 'Stack');
     this.options.onParseResult?.(null);
@@ -260,13 +266,15 @@ export class OpenUICanvasRenderer {
 
     const rootEl = this.parseResult?.root ?? null;
     if (!rootEl) {
+      const dots = '.'.repeat((Math.floor(nowMs / 300) % 3) + 1);
+      const label = this.sourceText ? `STREAMING OPENUI LANG${dots}` : `${this.loadingMessage.replace(/\.+$/, '')}${dots}`;
       drawPixelText(
         ctx,
-        this.sourceText ? 'STREAMING OPENUI LANG...' : 'AWAITING ENCOUNTER UI...',
+        label,
         viewport.x + viewport.w / 2,
         viewport.y + viewport.h / 2 - 8,
         this.theme.textMuted,
-        11,
+        10,
         this.theme.fontFamily,
         'center',
       );

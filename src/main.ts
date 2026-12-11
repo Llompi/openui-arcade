@@ -234,6 +234,11 @@ encounterNav.addEventListener('click', (e) => {
   if (!isTouchDevice) canvas.focus();
 });
 
+modePill.addEventListener('click', () => {
+  arcadeAudio.unlock();
+  engine.setForceReplay(!engine.isForceReplay());
+});
+
 themeSelect.addEventListener('change', () => {
   engine.setTheme(themeSelect.value as ThemeId);
   if (!isTouchDevice) canvas.focus();

@@ -6,7 +6,7 @@ import { URL } from 'node:url';
 
 const PORT = Number(process.env.PORT || 3456);
 const JEV_MODEL = '~typesafe/jev-latest';
-const OPENUI_MODEL = process.env.OPENUI_MODEL || 'google/gemini-4-neon';
+const OPENUI_MODEL = process.env.OPENUI_MODEL || 'deepseek/deepseek-v4.1-flash';
 const KEY_FILE = path.join(os.homedir(), '.openui-arcade', 'openrouter-key.txt');
 
 function readOpenRouterKey() {
@@ -173,7 +173,9 @@ async function handleOpenUIStream(req, res) {
       body: JSON.stringify({
         model,
         stream: true,
-        temperature: 0.4,
+        temperature: 0.35,
+        max_tokens: 900,
+        reasoning: { effort: 'none' },
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -191,6 +193,8 @@ async function handleOpenUIStream(req, res) {
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
     });
+    res.flushHeaders?.();
+    res.write(': ok\n\n');
 
     const reader = upstream.body.getReader();
     const decoder = new TextDecoder();
