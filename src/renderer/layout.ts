@@ -95,8 +95,10 @@ export function layoutElement(
       if (items.length === 0) {
         return { id, element: el, rect: { x, y, w, h: 0 }, children: [] };
       }
-      // If very narrow or too many items, wrap into rows of at most 3 columns
-      const cols = w < 380 ? Math.min(items.length, 2) : Math.min(items.length, 4);
+      const hasWideChild = items.some((it) =>
+        ['ProgressBar', 'BarChart', 'LineChart', 'RadarChart', 'Table', 'Card'].includes(it.typeName),
+      );
+      const cols = w < 380 ? (hasWideChild ? 1 : Math.min(items.length, 2)) : Math.min(items.length, 4);
       const colW = Math.floor((w - gap * (cols - 1)) / cols);
       const children: LayoutNode[] = [];
       let cy = y;

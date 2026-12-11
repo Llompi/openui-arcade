@@ -632,7 +632,9 @@ export class OpenUICanvasRenderer {
           }
           for (let c = 0; c < cols.length; c++) {
             const key = asString(cols[c].key);
-            const val = asString(rows[r]?.[key], '-');
+            const rowObj = rows[r] ?? {};
+            const rawCell = rowObj[key] !== undefined ? rowObj[key] : Object.values(rowObj)[c];
+            const val = asString(rawCell, '-');
             const align = cols[c].align === 'right' ? 'right' : 'left';
             const tx = align === 'right' ? rect.x + (c + 1) * colW - 8 : rect.x + c * colW + 8;
             drawPixelText(ctx, val, tx, cy + 6, this.theme.text, 8, this.theme.fontFamily, align);

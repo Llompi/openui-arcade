@@ -1,4 +1,4 @@
-import { drawPixelText, resolveTone, type ToneName } from './pixelDraw.ts';
+import { drawPixelText, measureTextWidth, resolveTone, type ToneName } from './pixelDraw.ts';
 import type {
   BarChartProps,
   GaugeProps,
@@ -58,17 +58,31 @@ export function drawProgressBar(
   const barY = Math.round(rect.y + (hasTopRow ? 16 : 3));
   const barH = Math.max(10, Math.round(rect.h - (hasTopRow ? 20 : 6)));
 
-  if (props.label) {
-    drawPixelText(ctx, props.label, rect.x, rect.y + 2, theme.text, 9, theme.fontFamily, 'left');
+  const showVal = props.showValue !== false;
+  const valText = showVal ? `${Math.round(value)}/${Math.round(max)}` : '';
+  let fontSize = 9;
+  const valW = showVal ? measureTextWidth(ctx, valText, fontSize, theme.fontFamily) : 0;
+  let lblText = props.label ?? '';
+  if (lblText && valW + measureTextWidth(ctx, lblText, fontSize, theme.fontFamily) > rect.w - 8) {
+    fontSize = 8;
+    const availLbl = Math.max(24, rect.w - measureTextWidth(ctx, valText, fontSize, theme.fontFamily) - 10);
+    while (lblText.length > 1 && measureTextWidth(ctx, `${lblText}…`, fontSize, theme.fontFamily) > availLbl) {
+      lblText = lblText.slice(0, -1);
+    }
+    if (lblText !== (props.label ?? '')) lblText = `${lblText}…`;
   }
-  if (props.showValue !== false) {
+
+  if (lblText) {
+    drawPixelText(ctx, lblText, rect.x, rect.y + 2, theme.text, fontSize, theme.fontFamily, 'left');
+  }
+  if (showVal) {
     drawPixelText(
       ctx,
-      `${Math.round(value)}/${Math.round(max)}`,
+      valText,
       rect.x + rect.w,
       rect.y + 2,
       theme.textMuted,
-      9,
+      fontSize,
       theme.fontFamily,
       'right',
     );

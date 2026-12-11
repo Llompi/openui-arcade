@@ -5,15 +5,24 @@ import {
   type ActionEvent,
   type EncounterId,
   type JevDecisionResult,
+  type JevQuestionAnswer,
   type OpenUIError,
   type ParseResult,
   type Rect,
   type ThemeId,
 } from '../renderer/index.ts';
 import {
+  applyGameAction,
+  createInitialProgress,
+  getAvailableActions,
+  getQuestObjective,
+  getShopPrices,
+  type GameProgressState,
+} from './progression.ts';
+import {
   PLAYGROUND_PRESETS,
   REPLAY_SCENES,
-  getReplayForAction,
+  buildDynamicScene,
 } from './replays.ts';
 import { drawSprite } from './sprites.ts';
 import {
@@ -129,17 +138,9 @@ export class ArcadeEngine {
   private tokenBlipCount = 0;
   private latestErrors: OpenUIError[] = [];
 
-  readonly hero = {
-    hp: 92,
-    maxHp: 100,
-    mp: 48,
-    maxMp: 60,
-    gold: 145,
-    dragonHp: 4800,
-    dragonMaxHp: 4800,
-    dragonShield: 1200,
-    dragonMaxShield: 1500,
-  };
+  readonly progress: GameProgressState = createInitialProgress();
+  private lastJevAnswers: Record<string, JevQuestionAnswer> | undefined;
+  private pendingFeedback = '';
 
   constructor(callbacks: EngineCallbacks = {}) {
     this.callbacks = callbacks;
@@ -329,17 +330,39 @@ export class ArcadeEngine {
       this.arena.py = Math.min(WORLD_H - 28, ent.y + 24);
     }
 
+    const feedback =
+      this.pendingFeedback ||
+      (encounter === 'oracle'
+        ? this.progress.blessing === 'none'
+          ? 'Pick a Hero Blessing below to receive +100g for the Goblin Shop!'
+          : `Blessing active! ${getQuestObjective(this.progress).stepLabel}`
+        : encounter === 'merchant'
+          ? this.progress.secretVaultUnlocked
+            ? 'Secret Vault is open! Grab gear for the Glitch Dragon.'
+            : 'Buy Firebrand Blade or Aegis Buckler — or Haggle to unlock the Secret Vault!'
+          : this.progress.dragon.defeated
+            ? this.progress.lastFeedback
+            : 'Shatter the Boss Shield with Fire Slash, or strike cleanly!');
+    this.pendingFeedback = '';
+
     if (this.liveAvailable && !this.forceReplay) {
-      const ok = await this.runLiveEncounter(encounter, actionVerb, actionDetail);
+      const ok = await this.runLiveEncounter(encounter, actionVerb, actionDetail, feedback);
       if (ok) return;
       // If cancelled because the user navigated away, do not overwrite with a replay
       if (this.activeEncounter !== encounter) return;
     }
 
-    const scene =
-      actionVerb === 'init'
-        ? REPLAY_SCENES[`${encounter}:init`]
-        : getReplayForAction(encounter, actionVerb);
+    const baseJev = REPLAY_SCENES[`${encounter}:init`]?.jev ?? {
+      model: 'typesafe-jev-system-1',
+      latencyMs: 42,
+      mode: 'replay' as const,
+      summary: feedback,
+      answers: {},
+    };
+    this.lastJevAnswers = baseJev.answers;
+    this.progress.stats.jevDecisions += 1;
+    this.progress.stats.uiScreensStreamed += 1;
+    const scene = buildDynamicScene(this.progress, encounter, feedback, baseJev);
     this.callbacks.onJevUpdate?.(scene.jev);
     this.streamStaticOpenUI(scene.openui);
   }
@@ -378,10 +401,44 @@ export class ArcadeEngine {
       .replace(/\r?\n```\s*$/, '');
   }
 
+  private buildScopedState(encounter: EncounterKind): Record<string, unknown> {
+    if (encounter === 'oracle') {
+      return {
+        encounter: 'oracle',
+        questStep: this.progress.questStep,
+        level: this.progress.level,
+        gold: this.progress.gold,
+        blessing: this.progress.blessing,
+        inventory: this.progress.inventory,
+      };
+    }
+    if (encounter === 'merchant') {
+      return {
+        encounter: 'merchant',
+        questStep: this.progress.questStep,
+        gold: this.progress.gold,
+        blessing: this.progress.blessing,
+        secretVaultUnlocked: this.progress.secretVaultUnlocked,
+        inventory: this.progress.inventory,
+        shopPrices: getShopPrices(this.progress),
+      };
+    }
+    return {
+      encounter: 'dragon',
+      questStep: this.progress.questStep,
+      hero: { hp: this.progress.hp, maxHp: this.progress.maxHp, level: this.progress.level },
+      blessing: this.progress.blessing,
+      inventory: this.progress.inventory,
+      dragon: this.progress.dragon,
+      recentTurns: this.progress.turnLog,
+    };
+  }
+
   private async runLiveEncounter(
     encounter: EncounterKind,
     actionVerb: string,
     actionDetail: string,
+    feedback: string,
   ): Promise<boolean> {
     const controller = new AbortController();
     this.streamAbort = controller;
@@ -389,14 +446,8 @@ export class ArcadeEngine {
     this.renderer.setLoadingMessage('JEV SYSTEM-1 DECIDING');
     this.callbacks.onStreamUpdate?.('', true, null, []);
 
-    const stateSnapshot = {
-      encounter,
-      actionVerb,
-      actionDetail,
-      hero: { hp: this.hero.hp, maxHp: this.hero.maxHp, mp: this.hero.mp, gold: this.hero.gold },
-      dragon: { hp: this.hero.dragonHp, shield: this.hero.dragonShield },
-      formValues: this.renderer.getFormValues(),
-    };
+    const stateSnapshot = this.buildScopedState(encounter);
+    const availableActions = getAvailableActions(this.progress, encounter);
 
     let jevResult: JevDecisionResult | null = null;
     try {
@@ -405,7 +456,7 @@ export class ArcadeEngine {
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          state: stateSnapshot,
+          state: { ...stateSnapshot, actionVerb, actionDetail },
           questions: buildJevQuestions(encounter),
         }),
       });
@@ -415,6 +466,8 @@ export class ArcadeEngine {
         latencyMs: number;
         answers: JevDecisionResult['answers'];
       };
+      this.lastJevAnswers = jevData.answers;
+      this.progress.stats.jevDecisions += 1;
       jevResult = {
         model: jevData.model,
         latencyMs: jevData.latencyMs,
@@ -428,6 +481,12 @@ export class ArcadeEngine {
       if (this.streamAbort !== controller) return true;
       console.warn('Live Jev call failed, falling back to replay:', err);
       return false;
+    }
+
+    if (encounter === 'dragon' && this.progress.dragon.defeated) {
+      const victoryScene = buildDynamicScene(this.progress, 'dragon', feedback, jevResult);
+      this.streamStaticOpenUI(victoryScene.openui);
+      return true;
     }
 
     let gotFirstToken = false;
@@ -448,10 +507,12 @@ export class ArcadeEngine {
           systemPrompt: generateArcadeSystemPrompt(),
           userPrompt: [
             `Encounter: ${encounter}`,
-            `Player action: ${actionVerb} ${actionDetail}`.trim(),
-            `Game State: ${JSON.stringify(stateSnapshot)}`,
-            `Jev System-1 Decision Telemetry: ${JSON.stringify(jevResult.answers)}`,
-            'Stream a rich OpenUI Lang RPG screen reflecting the Jev decisions, stats, charts/gauges, and @GameAction buttons.',
+            `What just happened: ${feedback}`,
+            `Quest Objective: ${getQuestObjective(this.progress).stepLabel}`,
+            `Encounter State: ${JSON.stringify(stateSnapshot)}`,
+            `Jev AI Guidance (use this to shape NPC tone/advice, do NOT show raw confidence numbers): ${JSON.stringify(jevResult.answers)}`,
+            `availableActions (emit Buttons using ONLY these exact verb/target/payload values): ${JSON.stringify(availableActions)}`,
+            'Generate a clean, exciting in-world RPG screen in OpenUI Lang.',
           ].join('\n'),
         }),
       });
@@ -523,30 +584,27 @@ export class ArcadeEngine {
     const target = String(event.params?.target || '');
     const payload = String(event.params?.payload || '');
 
-    if (verb === 'leave' || verb === 'flee') {
+    if (verb === 'leave' || verb === 'flee' || verb === 'retreat') {
       this.enterExplore();
       return;
     }
 
-    if (verb === 'buy' || verb === 'purchase') {
-      const cost = Number(payload) || 30;
-      if (this.hero.gold >= cost) {
-        this.hero.gold -= cost;
-        this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 25);
-        arcadeAudio.playCoin();
-      }
-    } else if (verb === 'strike' || verb === 'attack' || verb === 'hit') {
-      this.hero.dragonHp = Math.max(0, this.hero.dragonHp - 642);
-      this.hero.dragonShield = Math.max(0, this.hero.dragonShield - 300);
-      arcadeAudio.playHit();
-      if (this.hero.dragonHp === 0) {
-        arcadeAudio.playFanfare();
-      }
-    } else if (verb === 'accept') {
-      arcadeAudio.playFanfare();
-    }
-
     if (this.activeEncounter === 'merchant' || this.activeEncounter === 'dragon' || this.activeEncounter === 'oracle') {
+      const res = applyGameAction(
+        this.progress,
+        this.activeEncounter,
+        verb,
+        target,
+        payload,
+        this.lastJevAnswers,
+        performance.now(),
+      );
+      if (res.sfx === 'coin') arcadeAudio.playCoin();
+      else if (res.sfx === 'hit') arcadeAudio.playHit();
+      else if (res.sfx === 'fanfare') arcadeAudio.playFanfare();
+      else arcadeAudio.playConfirm();
+
+      this.pendingFeedback = res.feedback;
       void this.enterEncounter(this.activeEncounter, verb, `${target} ${payload}`.trim());
     }
   }
@@ -613,7 +671,25 @@ export class ArcadeEngine {
     }
 
     const theme = this.renderer.getTheme();
+    const quest = getQuestObjective(this.progress);
     drawDungeonArena(ctx, viewport, this.arena, theme, nowMs, this.touchMode);
+
+    // Highlight recommended quest NPC with a pulsing golden ring in explore mode
+    if (this.activeEncounter === 'explore' && quest.recommendedEncounter) {
+      const targetNpc = this.arena.entities.find((e) => e.encounter === quest.recommendedEncounter);
+      if (targetNpc) {
+        const nx = (targetNpc.x / WORLD_W) * viewport.w;
+        const ny = (targetNpc.y / WORLD_H) * viewport.h;
+        const rad = 18 + Math.sin(nowMs / 200) * 4;
+        ctx.save();
+        ctx.strokeStyle = theme.accent;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(nx, ny - 10, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     if (this.activeEncounter === 'explore' && this.walkTarget) {
       const tx = Math.round((this.walkTarget.x / WORLD_W) * viewport.w);
@@ -630,10 +706,13 @@ export class ArcadeEngine {
     const compactHud = viewport.w < 460;
     const hudX = compactHud ? 8 : 12;
     const hudY = compactHud ? 8 : 12;
-    const hudW = compactHud ? 196 : 232;
+    const hasSword = this.progress.inventory.firebrandBlade || this.progress.inventory.voidLance;
+    const hasShield = this.progress.inventory.aegisBuckler;
+    const gearExtra = (hasSword ? 22 : 0) + (hasShield ? 22 : 0);
+    const hudW = (compactHud ? 220 : 268) + gearExtra;
     const hudH = compactHud ? 28 : 34;
     ctx.save();
-    ctx.fillStyle = 'rgba(8, 10, 20, 0.84)';
+    ctx.fillStyle = 'rgba(8, 10, 20, 0.86)';
     ctx.fillRect(hudX, hudY, hudW, hudH);
     ctx.strokeStyle = theme.borderInner;
     ctx.lineWidth = 2;
@@ -642,19 +721,51 @@ export class ArcadeEngine {
     ctx.font = `${compactHud ? 8 : 9}px ${theme.fontFamily}`;
     ctx.fillStyle = theme.text;
     ctx.textBaseline = 'top';
-    ctx.fillText(`HP ${this.hero.hp}/${this.hero.maxHp}`, hudX + (compactHud ? 30 : 34), hudY + (compactHud ? 10 : 11));
+    ctx.fillText(
+      `HP ${this.progress.hp}/${this.progress.maxHp}`,
+      hudX + (compactHud ? 28 : 34),
+      hudY + (compactHud ? 10 : 11),
+    );
     drawSprite(
       ctx,
       'coin',
-      hudX + (compactHud ? 116 : 128),
+      hudX + (compactHud ? 116 : 132),
       hudY + (compactHud ? 4 : 5),
       compactHud ? 1.25 : 1.5,
       Math.floor(nowMs / 300) % 2 === 0 ? 0 : 1,
       false,
     );
     ctx.fillStyle = theme.accent;
-    ctx.fillText(`${this.hero.gold}g`, hudX + (compactHud ? 140 : 156), hudY + (compactHud ? 10 : 11));
+    ctx.fillText(`${this.progress.gold}g`, hudX + (compactHud ? 138 : 158), hudY + (compactHud ? 10 : 11));
+    ctx.fillStyle = theme.info;
+    ctx.fillText(`LV${this.progress.level}`, hudX + (compactHud ? 186 : 216), hudY + (compactHud ? 10 : 11));
+    let gearX = hudX + (compactHud ? 222 : 262);
+    if (hasSword) {
+      drawSprite(ctx, 'sword', gearX, hudY + (compactHud ? 4 : 5), compactHud ? 1.2 : 1.4, 0, false);
+      gearX += 22;
+    }
+    if (hasShield) {
+      drawSprite(ctx, 'shield', gearX, hudY + (compactHud ? 4 : 5), compactHud ? 1.2 : 1.4, 0, false);
+    }
     ctx.restore();
+
+    // Quest Tracker banner in explore mode
+    if (this.activeEncounter === 'explore') {
+      const qText = compactHud ? quest.shortLabel : quest.stepLabel;
+      const qY = hudY + hudH + 6;
+      const qW = Math.min(viewport.w - 16, compactHud ? 250 : 420);
+      ctx.save();
+      ctx.fillStyle = 'rgba(10, 14, 28, 0.88)';
+      ctx.fillRect(hudX, qY, qW, 22);
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(hudX, qY, qW, 22);
+      ctx.font = `8px ${theme.fontFamily}`;
+      ctx.fillStyle = theme.accent;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(qText, hudX + 8, qY + 11);
+      ctx.restore();
+    }
 
     if (this.activeEncounter !== 'explore') {
       ctx.save();
@@ -679,6 +790,29 @@ export class ArcadeEngine {
       const px = overlay.x + overlay.w - (spriteId === 'dragon' ? 68 : 48);
       const py = overlay.y - 10;
       drawSprite(ctx, spriteId, px, py, scale, frame, false);
+    }
+
+    // Animated Unlock Toast banner (rendered above everything when active)
+    if (this.progress.unlockToast && nowMs < this.progress.unlockToast.untilMs) {
+      const toastW = Math.min(viewport.w - 20, 340);
+      const toastH = 44;
+      const tx = Math.round(viewport.x + (viewport.w - toastW) / 2);
+      const ty = Math.round(viewport.y + 12);
+      ctx.save();
+      ctx.fillStyle = theme.panelBg;
+      ctx.fillRect(tx, ty, toastW, toastH);
+      ctx.strokeStyle = theme.success;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(tx, ty, toastW, toastH);
+      ctx.font = `9px ${theme.fontFamily}`;
+      ctx.fillStyle = theme.success;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`★ ${this.progress.unlockToast.title}`, tx + toastW / 2, ty + 8);
+      ctx.font = `8px ${theme.fontFamily}`;
+      ctx.fillStyle = theme.text;
+      ctx.fillText(this.progress.unlockToast.subtitle, tx + toastW / 2, ty + 24);
+      ctx.restore();
     }
   }
 }

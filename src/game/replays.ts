@@ -1,4 +1,11 @@
 import type { JevDecisionResult, JevQuestionAnswer } from '../renderer/types.ts';
+import {
+  getAvailableActions,
+  getQuestObjective,
+  getShopPrices,
+  type AvailableActionSpec,
+  type GameProgressState,
+} from './progression.ts';
 
 export interface ReplayScene {
   id: string;
@@ -378,4 +385,165 @@ export function getReplayForAction(encounter: 'merchant' | 'dragon' | 'oracle', 
     encounter === 'merchant' ? MERCHANT_FOLLOW_UP : encounter === 'dragon' ? DRAGON_FOLLOW_UP : ORACLE_FOLLOW_UP;
   const key = table[normalized] ?? fallback;
   return REPLAY_SCENES[key] ?? REPLAY_SCENES[fallback];
+}
+
+function esc(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ');
+}
+
+function buildActionButtons(actions: AvailableActionSpec[]): string[] {
+  const names: string[] = [];
+  const lines: string[] = [];
+  actions.forEach((a, idx) => {
+    const id = `actBtn${idx}`;
+    names.push(id);
+    lines.push(
+      `${id} = Button("${esc(a.label)}", @GameAction("${esc(a.verb)}", "${esc(a.target)}", "${esc(a.payload)}"), "${a.variant}")`,
+    );
+  });
+  return [`actionRow = Buttons([${names.join(', ')}], "row")`, ...lines];
+}
+
+export function buildDynamicScene(
+  state: GameProgressState,
+  encounter: 'merchant' | 'dragon' | 'oracle',
+  feedback: string,
+  jev: JevDecisionResult,
+): ReplayScene {
+  const actions = getAvailableActions(state, encounter);
+  const btnLines = buildActionButtons(actions);
+  const quest = getQuestObjective(state);
+
+  if (encounter === 'oracle') {
+    const blessingLabel =
+      state.blessing === 'flame'
+        ? 'Flame Sigil (+40% Fire)'
+        : state.blessing === 'shadow'
+          ? 'Shadow Coin (-25% Shop)'
+          : state.blessing === 'aegis'
+            ? 'Aegis Ward (+40 Max HP)'
+            : 'None Yet';
+    const openui = [
+      'root = Stack([oracleCard, actionRow], 8)',
+      'oracleCard = Card([statusRow, callout, questTable], hdr)',
+      `hdr = CardHeader("GUILD ORACLE", "${esc(quest.shortLabel)}", "LV ${state.level}")`,
+      'statusRow = Row([s1, s2], 8)',
+      `s1 = StatCard("BLESSING", "${esc(blessingLabel)}", "${state.blessing === 'none' ? '+100g Reward' : 'Active'}", "${state.blessing === 'none' ? 'warning' : 'success'}")`,
+      `s2 = StatCard("YOUR GOLD", "${state.gold}g", "Elixirs: ${state.inventory.elixirs}", "accent")`,
+      `callout = Callout("${state.blessing === 'none' ? 'CHOOSE YOUR BLESSING' : 'PROPHECY REVEALED'}", "${esc(feedback)}", "${state.blessing === 'none' ? 'info' : 'success'}")`,
+      'questTable = Table(cols, rows, "3-STEP DUNGEON QUEST")',
+      'cols = [{key: "step", label: "Quest"}, {key: "goal", label: "Goal"}, {key: "status", label: "State"}]',
+      `rows = [{step: "1. Oracle", goal: "Claim Blessing (+100g)", status: "${state.questStep > 1 ? 'DONE' : 'NOW'}"}, {step: "2. Shop", goal: "Buy Weapon or Shield", status: "${state.questStep > 2 ? 'DONE' : state.questStep === 2 ? 'NEXT' : 'LOCKED'}"}, {step: "3. Dragon", goal: "Slay Glitch Dragon", status: "${state.questStep === 4 ? 'CLEARED' : state.questStep === 3 ? 'READY' : 'LOCKED'}"}]`,
+      ...btnLines,
+    ].join('\n');
+
+    return {
+      id: `oracle:dynamic:${state.questStep}`,
+      encounter: 'oracle',
+      title: 'Guild Oracle',
+      jev,
+      openui,
+    };
+  }
+
+  if (encounter === 'merchant') {
+    const prices = getShopPrices(state);
+    const mood = jev.answers.mood?.choice ?? 'guarded';
+    const vaultText = state.secretVaultUnlocked
+      ? `VAULT OPEN (${prices.discountPct}% OFF)`
+      : prices.discountPct > 0
+        ? `${prices.discountPct}% OFF`
+        : 'Standard Prices';
+    const rows = [
+      `{item: "Firebrand Blade", perk: "Unlocks Fire Slash", cost: "${state.inventory.firebrandBlade ? 'OWNED' : `${prices.firebrand}g`}"}`,
+      `{item: "Aegis Buckler", perk: "Unlocks Mirror Guard", cost: "${state.inventory.aegisBuckler ? 'OWNED' : `${prices.buckler}g`}"}`,
+      `{item: "Elixir Flask", perk: "Heal +60 HP in fight", cost: "${prices.elixir}g"}`,
+    ];
+    if (state.secretVaultUnlocked) {
+      rows.unshift(
+        `{item: "Void Lance [VAULT]", perk: "1100 CRIT Skill!", cost: "${state.inventory.voidLance ? 'OWNED' : `${prices.voidLance}g`}"}`,
+      );
+    }
+
+    const openui = [
+      'root = Stack([shopCard, actionRow], 8)',
+      'shopCard = Card([statusRow, callout, waresTable], hdr)',
+      `hdr = CardHeader("GOBLIN SHOP", "Mood: ${esc(mood.toUpperCase())}", "${state.gold}g")`,
+      'statusRow = Row([s1, s2], 8)',
+      `s1 = StatCard("YOUR GOLD", "${state.gold}g", "Elixirs: ${state.inventory.elixirs}", "accent")`,
+      `s2 = StatCard("DEAL TIER", "${esc(vaultText)}", "${state.secretVaultUnlocked ? 'Mythic Unlocked' : 'Try Haggle!'}", "${state.secretVaultUnlocked ? 'success' : 'info'}")`,
+      `callout = Callout("GRIX THE MERCHANT", "${esc(feedback)}", "${state.secretVaultUnlocked ? 'success' : 'warning'}")`,
+      'waresTable = Table(cols, rows, "GEAR & UNLOCKABLE SKILLS")',
+      'cols = [{key: "item", label: "Item"}, {key: "perk", label: "Effect"}, {key: "cost", label: "Cost", align: "right"}]',
+      `rows = [${rows.join(', ')}]`,
+      ...btnLines,
+    ].join('\n');
+
+    return {
+      id: `merchant:dynamic:${state.secretVaultUnlocked ? 'vault' : 'base'}`,
+      encounter: 'merchant',
+      title: 'Goblin Shop',
+      jev,
+      openui,
+    };
+  }
+
+  // Dragon encounter
+  if (state.dragon.defeated) {
+    const openui = [
+      'root = Stack([winCard, actionRow], 8)',
+      'winCard = Card([winRow, winCall, gearTable], hdr)',
+      `hdr = CardHeader("SILICON DUNGEON CLEARED!", "Glitch Dragon Defeated", "LV ${state.level}")`,
+      'winRow = Row([w1, w2], 8)',
+      `w1 = StatCard("HERO LEVEL", "LV ${state.level}", "+500 XP", "success")`,
+      `w2 = StatCard("TREASURE", "${state.gold}g", "+300g Boss Loot", "accent")`,
+      `winCall = Callout("★ CROWN OF SILICON UNLOCKED!", "${esc(feedback)}", "success")`,
+      'gearTable = Table(cols, rows, "RUN SUMMARY")',
+      'cols = [{key: "metric", label: "Stat"}, {key: "val", label: "Result", align: "right"}]',
+      `rows = [{metric: "Turns Taken", val: "${state.stats.turnsTaken}"}, {metric: "Jev AI Decisions", val: "${state.stats.jevDecisions}"}, {metric: "Gold Spent", val: "${state.stats.goldSpent}g"}]`,
+      ...btnLines,
+    ].join('\n');
+
+    return {
+      id: 'dragon:victory',
+      encounter: 'dragon',
+      title: 'Victory!',
+      jev,
+      openui,
+    };
+  }
+
+  const intent = state.dragon.nextIntent.toUpperCase();
+  const hasTelemetry = state.turnLog.length >= 2;
+  const chartBlock = hasTelemetry
+    ? [
+        'chartCard = Card([dpsChart], hdr2)',
+        'hdr2 = CardHeader("COMBAT LOG", "Damage Dealt vs Taken", "LIVE")',
+        `dpsChart = LineChart([${state.turnLog.map((t) => `"${esc(t.turn)}"`).join(', ')}], [{label: "Dealt", values: [${state.turnLog.map((t) => t.dealt).join(', ')}]}, {label: "Taken", values: [${state.turnLog.map((t) => t.taken).join(', ')}]}], "BY TURN", 0)`,
+      ]
+    : [
+        'chartCard = Card([intentGauge], hdr2)',
+        'hdr2 = CardHeader("DRAGON INTENT", "Predicted Next Move", "THREAT")',
+        `intentGauge = Gauge("${esc(intent)} DANGER", ${intent === 'ENRAGE' ? 85 : intent === 'BREATH' ? 65 : 40}, 0, 100, "%", "${intent === 'ENRAGE' ? 'danger' : 'warning'}")`,
+      ];
+
+  const openui = [
+    `root = Stack([bossCard, chartCard, actionRow], 8)`,
+    'bossCard = Card([bossHpBar, shieldBar, heroHpBar, combatCall], hdr)',
+    `hdr = CardHeader("GLITCH DRAGON", "Next Move: ${esc(intent)}", "BOSS")`,
+    `bossHpBar = ProgressBar("BOSS HP", ${state.dragon.hp}, ${state.dragon.maxHp}, 10, "danger", true)`,
+    `shieldBar = ProgressBar("SHIELD", ${state.dragon.shield}, ${state.dragon.maxShield}, 8, "info", true)`,
+    `heroHpBar = ProgressBar("HERO HP", ${state.hp}, ${state.maxHp}, 10, "success", true)`,
+    `combatCall = Callout("${state.stats.turnsTaken === 0 ? 'PREPARE FOR BATTLE' : 'TURN RESOLVED'}", "${esc(feedback)}", "${state.dragon.shield > 0 ? 'warning' : 'success'}")`,
+    ...chartBlock,
+    ...btnLines,
+  ].join('\n');
+
+  return {
+    id: `dragon:turn:${state.stats.turnsTaken}`,
+    encounter: 'dragon',
+    title: 'Glitch Dragon',
+    jev,
+    openui,
+  };
 }
