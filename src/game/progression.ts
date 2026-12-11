@@ -1,4 +1,9 @@
 import type { JevQuestionAnswer } from '../renderer/types.ts';
+import {
+  createInitialFateProfile,
+  resolveFateAction,
+  type FateProfile,
+} from './fateDirector.ts';
 import type { EncounterKind } from './tilemap.ts';
 
 export type BlessingKind = 'none' | 'flame' | 'shadow' | 'aegis';
@@ -40,6 +45,7 @@ export interface GameProgressState {
   turnLog: Array<{ turn: string; dealt: number; taken: number }>;
   unlockToast: { title: string; subtitle: string; untilMs: number } | null;
   lastFeedback: string;
+  fate: FateProfile;
   stats: {
     jevDecisions: number;
     uiScreensStreamed: number;
@@ -76,7 +82,8 @@ export function createInitialProgress(): GameProgressState {
     },
     turnLog: [],
     unlockToast: null,
-    lastFeedback: 'Seek the Guild Oracle (right) to claim your Blessing and +100g!',
+    lastFeedback: 'Tap Oracle (Tarot), Goblin Shop (Coins/Dice), Chest, or Skull Altar!',
+    fate: createInitialFateProfile(),
     stats: {
       jevDecisions: 0,
       uiScreensStreamed: 0,
@@ -144,17 +151,26 @@ export function getAvailableActions(
   state: GameProgressState,
   encounter: EncounterKind,
 ): AvailableActionSpec[] {
-  if (encounter === 'oracle') {
-    if (state.blessing === 'none') {
-      return [
-        { label: 'FLAME SIGIL (+40% FIRE)', verb: 'bless', target: 'oracle', payload: 'flame', variant: 'primary' },
-        { label: 'SHADOW COIN (-25% SHOP)', verb: 'bless', target: 'oracle', payload: 'shadow', variant: 'secondary' },
-        { label: 'AEGIS WARD (+40 MAX HP)', verb: 'bless', target: 'oracle', payload: 'aegis', variant: 'secondary' },
-        { label: 'BACK TO DUNGEON', verb: 'leave', target: 'oracle', payload: 'none', variant: 'ghost' },
-      ];
-    }
+  if (encounter === 'chest') {
     return [
-      { label: 'SCOUT DRAGON WEAKNESS', verb: 'divine', target: 'oracle', payload: 'scry', variant: 'primary' },
+      { label: 'PICK LOCK (DICE)', verb: 'dice_roll', target: 'chest', payload: 'lockpick', variant: 'primary' },
+      { label: 'PRY CHEST', verb: 'chest_crack', target: 'chest', payload: 'pry', variant: 'danger' },
+      { label: 'FLIP MIMIC COIN', verb: 'coin_flip', target: 'chest', payload: 'wager', variant: 'secondary' },
+      { label: 'BACK TO DUNGEON', verb: 'leave', target: 'chest', payload: 'none', variant: 'ghost' },
+    ];
+  }
+
+  if (encounter === 'skull') {
+    return [
+      { label: 'DRAW BLOOD TAROT', verb: 'tarot_pick', target: 'death', payload: state.fate.skulls >= 2 ? 'reversed' : 'upright', variant: 'primary' },
+      { label: 'BACK TO DUNGEON', verb: 'leave', target: 'skull', payload: 'none', variant: 'ghost' },
+    ];
+  }
+
+  if (encounter === 'oracle') {
+    return [
+      { label: 'FLAME SIGIL (+40% FIRE)', verb: 'bless', target: 'oracle', payload: 'flame', variant: 'secondary' },
+      { label: 'ROLL FATE DICE', verb: 'dice_roll', target: 'oracle', payload: 'omen', variant: 'primary' },
       { label: 'BACK TO DUNGEON', verb: 'leave', target: 'oracle', payload: 'none', variant: 'ghost' },
     ];
   }
@@ -288,6 +304,16 @@ export function applyGameAction(
     state.unlockToast = { title, subtitle, untilMs: nowMs + 3400 };
     return { title, subtitle };
   };
+
+  // Non-linear Fate & Chance mechanics (Tarot, Dice, Coin, Skull Checkpoints, Cursed Chest)
+  const fateResult = resolveFateAction(state, encounter, verb, target, payload, nowMs);
+  if (fateResult.handled) {
+    return {
+      feedback: fateResult.feedback,
+      unlocked: state.unlockToast ? { title: state.unlockToast.title, subtitle: state.unlockToast.subtitle } : undefined,
+      sfx: fateResult.sfx,
+    };
+  }
 
   // Oracle actions
   if (encounter === 'oracle') {

@@ -14,6 +14,13 @@ import {
   type ThemeId,
 } from '../renderer/index.ts';
 import {
+  buildRecursiveJevPayload,
+  getFateHudSummary,
+  getOmenColor,
+  ingestJevDecision,
+  synthesizeOfflineJevAnswers,
+} from './fateDirector.ts';
+import {
   applyGameAction,
   createInitialProgress,
   getAvailableActions,
@@ -23,7 +30,6 @@ import {
 } from './progression.ts';
 import {
   PLAYGROUND_PRESETS,
-  REPLAY_SCENES,
   buildDynamicScene,
 } from './replays.ts';
 import { drawSprite } from './sprites.ts';
@@ -32,7 +38,9 @@ import {
   WORLD_W,
   createDungeonArena,
   drawDungeonArena,
+  screenToWorld,
   updateDungeonArena,
+  worldToScreen,
   type DungeonArenaState,
   type EncounterKind,
 } from './tilemap.ts';
@@ -44,81 +52,6 @@ export interface EngineCallbacks {
   onStatusChange?: (liveReady: boolean) => void;
   onNearbyChange?: (nearby: EncounterKind | null) => void;
   onActiveInputChange?: (active: { id: string; name: string; value: string } | null) => void;
-}
-
-interface JevQuestionSpec {
-  type: 'choice' | 'score' | 'noul';
-  instructions: string;
-  criteria?: Record<string, string>;
-  levels?: string[];
-}
-
-function buildJevQuestions(encounter: EncounterKind): Record<string, JevQuestionSpec> {
-  switch (encounter) {
-    case 'merchant':
-      return {
-        mood: {
-          type: 'choice',
-          instructions: 'Classify the goblin merchant mood toward this buyer.',
-          criteria: {
-            generous: 'Player offered fair gold or has high guild reputation',
-            suspicious: 'Player is pushing hard on haggling or low on gold',
-            impatient: 'Repeated lowball bids or wasting time',
-          },
-        },
-        trust: {
-          type: 'score',
-          instructions: 'Rate merchant trust in the player from 0 (hostile) to 3 (VIP).',
-          levels: ['hostile', 'guarded', 'friendly', 'vip'],
-        },
-        discount_ok: {
-          type: 'noul',
-          instructions: 'Should the goblin grant a discount on this turn?',
-        },
-      };
-    case 'dragon':
-      return {
-        tactic: {
-          type: 'choice',
-          instructions: 'Choose the Glitch Dragon next combat tactic.',
-          criteria: {
-            breath: 'Unleash corrupted fire breath when shield is low',
-            parry: 'Brace and reflect melee strikes',
-            enrage: 'Aggressive multi-hit phase below half HP',
-          },
-        },
-        counter_risk: {
-          type: 'score',
-          instructions: 'Rate immediate counter-attack danger to the hero.',
-          levels: ['minimal', 'moderate', 'high', 'lethal'],
-        },
-        shield_break: {
-          type: 'noul',
-          instructions: 'Is the Glitch Dragon data shield about to shatter?',
-        },
-      };
-    case 'oracle':
-      return {
-        omen: {
-          type: 'choice',
-          instructions: 'Select the omen revealed in the scrying pool.',
-          criteria: {
-            flame: 'Fire pierces the Glitch Dragon armor',
-            fortune: 'Hidden merchant stash nearby',
-            caution: 'Danger lurks if the hero rushes unprepared',
-          },
-        },
-        fate: {
-          type: 'score',
-          instructions: 'Rate how favorable the hero fate alignment is.',
-          levels: ['cursed', 'uncertain', 'favored', 'blessed'],
-        },
-        ready_for_boss: {
-          type: 'noul',
-          instructions: 'Is the hero ready to challenge the Glitch Dragon now?',
-        },
-      };
-  }
 }
 
 export class ArcadeEngine {
@@ -275,8 +208,9 @@ export class ArcadeEngine {
 
   handleCanvasPointerDown(x: number, y: number, viewport: Rect): void {
     if (this.activeEncounter === 'explore') {
-      const worldX = (x / Math.max(1, viewport.w)) * WORLD_W;
-      const worldY = (y / Math.max(1, viewport.h)) * WORLD_H;
+      const worldPt = screenToWorld(x, y, viewport);
+      const worldX = Math.max(16, Math.min(WORLD_W - 16, worldPt.x));
+      const worldY = Math.max(16, Math.min(WORLD_H - 16, worldPt.y));
       for (const ent of this.arena.entities) {
         if (Math.hypot(ent.x - worldX, ent.y - 12 - worldY) < 34) {
           this.walkTarget = null;
@@ -336,16 +270,16 @@ export class ArcadeEngine {
     const feedback =
       this.pendingFeedback ||
       (encounter === 'oracle'
-        ? this.progress.blessing === 'none'
-          ? 'Pick a Hero Blessing below to receive +100g for the Goblin Shop!'
-          : `Blessing active! ${getQuestObjective(this.progress).stepLabel}`
+        ? 'Draw an Arcana card below (reversed cards carry high power and a curse!).'
         : encounter === 'merchant'
-          ? this.progress.secretVaultUnlocked
-            ? 'Secret Vault is open! Grab gear for the Glitch Dragon.'
-            : 'Buy Firebrand Blade or Aegis Buckler — or Haggle to unlock the Secret Vault!'
-          : this.progress.dragon.defeated
-            ? this.progress.lastFeedback
-            : 'Shatter the Boss Shield with Fire Slash, or strike cleanly!');
+          ? 'Flip coins, lock & roll haggle dice, or gear up for the Dragon!'
+          : encounter === 'chest'
+            ? 'Roll locked dice to crack the Cursed Chest or wager a Mimic Coin!'
+            : encounter === 'skull'
+              ? 'Push Skull Checkpoints to mutate dungeon rules & scale payouts, or Cash Out!'
+              : this.progress.dragon.defeated
+                ? this.progress.lastFeedback
+                : 'Use your evolved Fate craft, Fire Slash, or Void Lance to break the Wyrm!');
     this.pendingFeedback = '';
 
     if (this.liveAvailable && !this.forceReplay) {
@@ -355,12 +289,14 @@ export class ArcadeEngine {
       if (this.activeEncounter !== encounter) return;
     }
 
-    const baseJev = REPLAY_SCENES[`${encounter}:init`]?.jev ?? {
+    const offlineAnswers = synthesizeOfflineJevAnswers(this.progress, encounter, actionVerb);
+    ingestJevDecision(this.progress, encounter, offlineAnswers, Date.now());
+    const baseJev: JevDecisionResult = {
       model: 'typesafe-jev-system-1',
       latencyMs: 42,
-      mode: 'replay' as const,
-      summary: feedback,
-      answers: {},
+      mode: 'replay',
+      summary: `Fate Omen: ${this.progress.fate.omen.toUpperCase()} • ${this.progress.fate.activeTwist.toUpperCase()} (${this.progress.fate.jevChain.length} chain steps)`,
+      answers: offlineAnswers,
     };
     this.lastJevAnswers = baseJev.answers;
     this.progress.stats.jevDecisions += 1;
@@ -426,6 +362,25 @@ export class ArcadeEngine {
         shopPrices: getShopPrices(this.progress),
       };
     }
+    if (encounter === 'chest') {
+      return {
+        encounter: 'chest',
+        hero: { hp: this.progress.hp, maxHp: this.progress.maxHp, gold: this.progress.gold },
+        chestOpened: this.progress.fate.chestOpened,
+        mimicRevealed: this.progress.fate.chestMimicRevealed,
+        skulls: this.progress.fate.skulls,
+      };
+    }
+    if (encounter === 'skull') {
+      return {
+        encounter: 'skull',
+        hero: { hp: this.progress.hp, maxHp: this.progress.maxHp, gold: this.progress.gold },
+        skulls: this.progress.fate.skulls,
+        maxSkulls: this.progress.fate.maxSkulls,
+        activeRuleTwists: this.progress.fate.activeRuleTwists,
+        relics: this.progress.fate.relics,
+      };
+    }
     return {
       encounter: 'dragon',
       questStep: this.progress.questStep,
@@ -449,8 +404,22 @@ export class ArcadeEngine {
     this.renderer.setLoadingMessage('JEV SYSTEM-1 DECIDING');
     this.callbacks.onStreamUpdate?.('', true, null, []);
 
-    const stateSnapshot = this.buildScopedState(encounter);
+    const stateSnapshot = {
+      ...this.buildScopedState(encounter),
+      fate: {
+        omen: this.progress.fate.omen,
+        activeTwist: this.progress.fate.activeTwist,
+        skulls: this.progress.fate.skulls,
+        craftTier: this.progress.fate.craftTier,
+        dominantCraft: this.progress.fate.dominantCraft,
+        relics: this.progress.fate.relics,
+        curses: this.progress.fate.curses,
+        lastDiceRoll: this.progress.fate.lastDiceRoll,
+        lastCoins: this.progress.fate.lastCoins,
+      },
+    };
     const availableActions = getAvailableActions(this.progress, encounter);
+    const recursivePayload = buildRecursiveJevPayload(this.progress, encounter, actionVerb, actionDetail);
 
     let jevResult: JevDecisionResult | null = null;
     try {
@@ -458,10 +427,7 @@ export class ArcadeEngine {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
-        body: JSON.stringify({
-          state: { ...stateSnapshot, actionVerb, actionDetail },
-          questions: buildJevQuestions(encounter),
-        }),
+        body: JSON.stringify(recursivePayload),
       });
       if (!jevRes.ok) throw new Error(`Jev HTTP ${jevRes.status}`);
       const jevData = (await jevRes.json()) as {
@@ -470,12 +436,13 @@ export class ArcadeEngine {
         answers: JevDecisionResult['answers'];
       };
       this.lastJevAnswers = jevData.answers;
+      ingestJevDecision(this.progress, encounter, jevData.answers, Date.now());
       this.progress.stats.jevDecisions += 1;
       jevResult = {
         model: jevData.model,
         latencyMs: jevData.latencyMs,
         mode: 'live',
-        summary: `Jev System-1 evaluated ${Object.keys(jevData.answers).length} typed questions in ${jevData.latencyMs}ms.`,
+        summary: `Jev-on-Jev (${this.progress.fate.jevChain.length} turns) • Omen ${this.progress.fate.omen.toUpperCase()} in ${jevData.latencyMs}ms.`,
         answers: jevData.answers,
       };
       this.callbacks.onJevUpdate?.(jevResult);
@@ -592,7 +559,13 @@ export class ArcadeEngine {
       return;
     }
 
-    if (this.activeEncounter === 'merchant' || this.activeEncounter === 'dragon' || this.activeEncounter === 'oracle') {
+    if (
+      this.activeEncounter === 'merchant' ||
+      this.activeEncounter === 'dragon' ||
+      this.activeEncounter === 'oracle' ||
+      this.activeEncounter === 'chest' ||
+      this.activeEncounter === 'skull'
+    ) {
       const res = applyGameAction(
         this.progress,
         this.activeEncounter,
@@ -675,28 +648,29 @@ export class ArcadeEngine {
 
     const theme = this.renderer.getTheme();
     const quest = getQuestObjective(this.progress);
-    drawDungeonArena(ctx, viewport, this.arena, theme, nowMs, this.touchMode);
+    const omenColor = getOmenColor(this.progress.fate.omen, theme);
+    drawDungeonArena(ctx, viewport, this.arena, theme, nowMs, this.touchMode, omenColor);
 
     // Highlight recommended quest NPC with a pulsing golden ring in explore mode
     if (this.activeEncounter === 'explore' && quest.recommendedEncounter) {
       const targetNpc = this.arena.entities.find((e) => e.encounter === quest.recommendedEncounter);
       if (targetNpc) {
-        const nx = (targetNpc.x / WORLD_W) * viewport.w;
-        const ny = (targetNpc.y / WORLD_H) * viewport.h;
+        const pt = worldToScreen(targetNpc.x, targetNpc.y - 10, viewport);
         const rad = 18 + Math.sin(nowMs / 200) * 4;
         ctx.save();
         ctx.strokeStyle = theme.accent;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(nx, ny - 10, rad, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, rad, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
     }
 
     if (this.activeEncounter === 'explore' && this.walkTarget) {
-      const tx = Math.round((this.walkTarget.x / WORLD_W) * viewport.w);
-      const ty = Math.round((this.walkTarget.y / WORLD_H) * viewport.h);
+      const wt = worldToScreen(this.walkTarget.x, this.walkTarget.y, viewport);
+      const tx = Math.round(wt.x);
+      const ty = Math.round(wt.y);
       const pulse = 6 + Math.sin(nowMs / 140) * 2;
       ctx.save();
       ctx.strokeStyle = theme.accent;
@@ -752,19 +726,22 @@ export class ArcadeEngine {
     }
     ctx.restore();
 
-    // Quest Tracker banner in explore mode
+    // Skull Checkpoint, Favored Craft Tier & Omen banner in explore mode
     if (this.activeEncounter === 'explore') {
-      const qText = compactHud ? quest.shortLabel : quest.stepLabel;
+      const hud = getFateHudSummary(this.progress);
+      const qText = compactHud
+        ? `${hud.skullLabel} • ${hud.craftLabel}`
+        : `${hud.skullLabel} • ${hud.craftLabel} • ${hud.omenLabel}`;
       const qY = hudY + hudH + 6;
-      const qW = Math.min(viewport.w - 16, compactHud ? 250 : 420);
+      const qW = Math.min(viewport.w - 16, compactHud ? 260 : 420);
       ctx.save();
       ctx.fillStyle = 'rgba(10, 14, 28, 0.88)';
       ctx.fillRect(hudX, qY, qW, 22);
-      ctx.strokeStyle = theme.accent;
+      ctx.strokeStyle = omenColor ?? theme.accent;
       ctx.lineWidth = 1;
       ctx.strokeRect(hudX, qY, qW, 22);
       ctx.restore();
-      drawFittedPixelText(ctx, qText, hudX + 8, qY + 7, qW - 16, theme.accent, 8, 6, theme.fontFamily);
+      drawFittedPixelText(ctx, qText, hudX + 8, qY + 7, qW - 16, omenColor ?? theme.accent, 8, 6, theme.fontFamily);
     }
 
     if (this.activeEncounter !== 'explore') {
@@ -784,7 +761,11 @@ export class ArcadeEngine {
             ? 'dragon'
             : this.activeEncounter === 'oracle'
               ? 'oracle'
-              : 'hero';
+              : this.activeEncounter === 'chest'
+                ? 'chest'
+                : this.activeEncounter === 'skull'
+                  ? 'skull'
+                  : 'hero';
       const frame: 0 | 1 = Math.floor(nowMs / 280) % 2 === 0 ? 0 : 1;
       const scale = spriteId === 'dragon' ? 1.5 : 2;
       const px = overlay.x + overlay.w - (spriteId === 'dragon' ? 68 : 48);

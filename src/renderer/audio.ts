@@ -61,6 +61,18 @@ export class ArcadeAudio {
   private context: AudioContext | null = null;
   private muted = false;
   private lastTokenBlipAt = -Infinity;
+  private lastError: string | null = null;
+
+  /** Return the most recent Web Audio failure, if any, for diagnostics. */
+  getLastError(): string | null {
+    return this.lastError;
+  }
+
+  private recordError(stage: string, err: unknown): void {
+    const detail = err instanceof Error ? err.message : String(err);
+    this.lastError = `${stage}: ${detail}`;
+    console.debug('[ArcadeAudio]', this.lastError);
+  }
 
   /** Whether audio output is currently suppressed. */
   isMuted(): boolean {
@@ -174,8 +186,8 @@ export class ArcadeAudio {
     if (!ctx) return;
     try {
       void ctx.close();
-    } catch {
-      /* ignore */
+    } catch (err) {
+      this.recordError('dispose', err);
     }
   }
 
@@ -202,10 +214,10 @@ export class ArcadeAudio {
       try {
         const resumeResult = ctx.resume();
         if (resumeResult && typeof resumeResult.catch === 'function') {
-          resumeResult.catch(() => undefined);
+          resumeResult.catch((err) => this.recordError('resumeContextAsync', err));
         }
-      } catch {
-        /* ignore */
+      } catch (err) {
+        this.recordError('resumeContext', err);
       }
     }
   }
@@ -217,11 +229,11 @@ export class ArcadeAudio {
       if (ctx.state === 'running') {
         const suspendResult = ctx.suspend();
         if (suspendResult && typeof suspendResult.catch === 'function') {
-          suspendResult.catch(() => undefined);
+          suspendResult.catch((err) => this.recordError('suspendContextAsync', err));
         }
       }
-    } catch {
-      /* ignore */
+    } catch (err) {
+      this.recordError('suspendContext', err);
     }
   }
 
@@ -250,8 +262,8 @@ export class ArcadeAudio {
 
       oscillator.start(start);
       oscillator.stop(end + 0.02);
-    } catch {
-      /* ignore */
+    } catch (err) {
+      this.recordError('playTone', err);
     }
   }
 
@@ -286,8 +298,8 @@ export class ArcadeAudio {
 
       source.start(start);
       source.stop(end + 0.02);
-    } catch {
-      /* ignore */
+    } catch (err) {
+      this.recordError('playNoise', err);
     }
   }
 }

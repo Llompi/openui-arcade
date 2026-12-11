@@ -8,6 +8,16 @@ export {
   drawRadarChart,
   resolveToneColor,
 } from './charts.ts';
+export {
+  drawCoinFlip,
+  drawDiceTray,
+  drawSkullTrack,
+  drawTarotHand,
+  measureCoinFlipHeight,
+  measureDiceTrayHeight,
+  measureSkullTrackHeight,
+  measureTarotHandHeight,
+} from './fateDraw.ts';
 export { layoutElement, layoutTree, type LayoutNode, type LayoutResult } from './layout.ts';
 export {
   drawCRTScanlines,
@@ -23,8 +33,12 @@ export {
 export {
   arcadeJSONSchema,
   arcadeLibrary,
+  CoinFlip,
+  DiceTray,
   GameAction,
   generateArcadeSystemPrompt,
+  SkullTrack,
+  TarotHand,
 } from './spec.ts';
 export { getTheme, THEMES } from './themes.ts';
 export type * from './types.ts';

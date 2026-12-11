@@ -38,6 +38,30 @@ const ChoiceOptionSchema = z.object({
   hint: z.string().optional(),
 });
 
+const TarotCardSchema = z.object({
+  id: z.string(),
+  numeral: z.string(),
+  name: z.string(),
+  subtitle: z.string().optional(),
+  effect: z.string(),
+  curse: z.string().optional(),
+  tone: ToneEnum.optional(),
+  reversed: z.boolean().optional(),
+  action: action().optional(),
+});
+
+const DiceItemSchema = z.object({
+  sides: z.number(),
+  value: z.number(),
+  locked: z.boolean().optional(),
+  cursed: z.boolean().optional(),
+});
+
+const CoinItemSchema = z.object({
+  face: z.enum(['heads', 'tails', 'edge']),
+  label: z.string().optional(),
+});
+
 export const GameAction = defineAction({
   name: 'GameAction',
   description: 'Trigger an in-game RPG action such as attack, negotiate, buy, accept, or flee',
@@ -332,6 +356,58 @@ export const Accordion = defineComponent({
   component: 'Accordion',
 });
 
+export const TarotHand = defineComponent({
+  name: 'TarotHand',
+  description: 'Hand of interactive pixel-art Arcana cards (upright or reversed) that trigger GameActions on tap',
+  props: z.object({
+    cards: z.array(TarotCardSchema),
+    title: z.string().optional(),
+    selectedId: z.string().optional(),
+  }),
+  component: 'TarotHand',
+});
+
+export const DiceTray = defineComponent({
+  name: 'DiceTray',
+  description: 'Interactive pixel dice tray with variable dice counts/sides (d6/d8/d10/d20), tap-to-lock, and roll trigger',
+  props: z.object({
+    dice: z.array(DiceItemSchema),
+    target: z.number().optional(),
+    label: z.string().optional(),
+    rollAction: action().optional(),
+    hint: z.string().optional(),
+  }),
+  component: 'DiceTray',
+});
+
+export const CoinFlip = defineComponent({
+  name: 'CoinFlip',
+  description: 'Interactive multi-coin flip wager widget supporting heads, tails, rare edge glitches, and streaks',
+  props: z.object({
+    coins: z.array(CoinItemSchema),
+    label: z.string().optional(),
+    headsReward: z.string().optional(),
+    tailsRisk: z.string().optional(),
+    streak: z.number().optional(),
+    flipAction: action().optional(),
+  }),
+  component: 'CoinFlip',
+});
+
+export const SkullTrack = defineComponent({
+  name: 'SkullTrack',
+  description: 'Mini Skull Checkpoint escalation bar showing rule twists, Push Deeper vs Cash Out stakes',
+  props: z.object({
+    skulls: z.number(),
+    maxSkulls: z.number(),
+    checkpointTitle: z.string().optional(),
+    ruleTwist: z.string().optional(),
+    pushAction: action().optional(),
+    cashoutAction: action().optional(),
+  }),
+  component: 'SkullTrack',
+});
+
 export const arcadeLibrary = createLibrary({
   root: 'Stack',
   id: 'openui-arcade',
@@ -361,6 +437,10 @@ export const arcadeLibrary = createLibrary({
     Select,
     Input,
     ChoiceList,
+    TarotHand,
+    DiceTray,
+    CoinFlip,
+    SkullTrack,
   ],
   actions: [GameAction],
   componentGroups: [
@@ -371,6 +451,10 @@ export const arcadeLibrary = createLibrary({
     {
       name: 'Display & RPG Telemetry',
       components: ['TextContent', 'Badge', 'Tag', 'Callout', 'StatCard', 'ProgressBar', 'Gauge'],
+    },
+    {
+      name: 'Fate & Chance Mechanics',
+      components: ['TarotHand', 'DiceTray', 'CoinFlip', 'SkullTrack'],
     },
     {
       name: 'Data Visualization',
@@ -403,9 +487,9 @@ export function generateArcadeSystemPrompt(): string {
         'Always define `root = Stack([...])`. Never pass a CardHeader inside BOTH Card children AND Card header prop (pass it only as the 2nd header argument).',
         'CRITICAL UX RULES:',
         '1. Write fun, clear IN-WORLD RPG UI that tells the player what just happened and what to do next. NEVER output raw AI/telemetry jargon like "Jev System-1 Telemetry", "Decision Confidence", "Probabilities", or "Distribution 0 1 2 3" — keep the UI pure game world!',
-        '2. Keep screens compact (1-2 Cards max, 1 concise Callout, at most 1 Gauge or 1 Chart).',
-        '3. Stay strictly scoped to the current encounter (do not show Dragon HP in the Goblin Shop or Shop prices in the Dragon fight).',
-        '4. For Buttons, use ONLY the exact actions listed in `availableActions` from the prompt with their exact `verb`, `target`, and `payload` in `@GameAction(verb, target, payload)`.',
+        '2. Keep screens compact (1-2 Cards max, 1 concise Callout, at most 1 Gauge or 1 Chart) and ALWAYS include the tactile fate widgets (`TarotHand`, `DiceTray`, `CoinFlip`, `SkullTrack`) provided in Encounter State rather than generic text buttons alone.',
+        '3. Stay strictly scoped to the current encounter and NEVER emit `Input` components or ask the user to type freeform text.',
+        '4. For Buttons and interactive Fate widgets (`TarotHand`, `DiceTray`, `CoinFlip`, `SkullTrack`), use ONLY exact verb/target/payload pairs from `availableActions` or the exact fate snapshot in Encounter State.',
       ].join('\n'),
       examples: [
         [

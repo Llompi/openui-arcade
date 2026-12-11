@@ -1,7 +1,43 @@
 import type { Rect, SpriteId, ThemePalette } from '../renderer/types.ts';
 import { SPRITES, drawSprite } from './sprites.ts';
 
-export type EncounterKind = 'merchant' | 'dragon' | 'oracle';
+export type EncounterKind = 'merchant' | 'dragon' | 'oracle' | 'chest' | 'skull';
+
+export interface DungeonTransform {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+export function getDungeonTransform(rect: Rect): DungeonTransform {
+  const safeW = Math.max(1, rect.w);
+  const safeH = Math.max(1, rect.h);
+  const scale = Math.min(safeW / WORLD_W, safeH / WORLD_H);
+  const drawnW = WORLD_W * scale;
+  const drawnH = WORLD_H * scale;
+  return {
+    scale,
+    offsetX: rect.x + (safeW - drawnW) / 2,
+    offsetY: rect.y + (safeH - drawnH) / 2,
+  };
+}
+
+export function worldToScreen(wx: number, wy: number, rect: Rect): { x: number; y: number } {
+  const t = getDungeonTransform(rect);
+  return {
+    x: t.offsetX + wx * t.scale,
+    y: t.offsetY + wy * t.scale,
+  };
+}
+
+export function screenToWorld(sx: number, sy: number, rect: Rect): { x: number; y: number } {
+  const t = getDungeonTransform(rect);
+  const inv = t.scale > 0 ? 1 / t.scale : 1;
+  return {
+    x: (sx - t.offsetX) * inv,
+    y: (sy - t.offsetY) * inv,
+  };
+}
 
 export interface ArenaEntity {
   id: string;
@@ -105,6 +141,22 @@ export function createDungeonArena(): DungeonArenaState {
       encounter: 'dragon',
     },
     {
+      id: 'npc-chest',
+      sprite: 'chest',
+      x: 108,
+      y: 122,
+      label: 'Cursed Chest',
+      encounter: 'chest',
+    },
+    {
+      id: 'npc-skull',
+      sprite: 'skull',
+      x: 212,
+      y: 122,
+      label: 'Skull Checkpoint',
+      encounter: 'skull',
+    },
+    {
       id: 'npc-oracle',
       sprite: 'oracle',
       x: 254,
@@ -119,8 +171,6 @@ export function createDungeonArena(): DungeonArenaState {
     { id: 'prop-torch-e', sprite: 'torch', x: 286, y: 64 },
     { id: 'prop-torch-sw', sprite: 'torch', x: 34, y: 208 },
     { id: 'prop-torch-se', sprite: 'torch', x: 286, y: 208 },
-    { id: 'prop-chest-a', sprite: 'chest', x: 112, y: 116 },
-    { id: 'prop-chest-b', sprite: 'chest', x: 208, y: 116 },
   ];
 
   const embers: Ember[] = [];
@@ -134,8 +184,8 @@ export function createDungeonArena(): DungeonArenaState {
     embers,
     props,
     pillars: [
-      { x: 92, y: 96, w: 16, h: 16 },
-      { x: 212, y: 96, w: 16, h: 16 },
+      { x: 72, y: 92, w: 16, h: 16 },
+      { x: 232, y: 92, w: 16, h: 16 },
     ],
     moveTimeMs: 0,
   };
@@ -370,16 +420,21 @@ export function drawDungeonArena(
   theme: ThemePalette,
   timeMs: number,
   touchMode = false,
+  omenColor?: string,
 ): void {
-  const sx = rect.w / WORLD_W;
-  const sy = rect.h / WORLD_H;
+  const t = getDungeonTransform(rect);
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(rect.x, rect.y, rect.w, rect.h);
   ctx.clip();
-  ctx.translate(rect.x, rect.y);
-  ctx.scale(sx, sy);
+
+  // Fill outer letterbox/pillarbox bands cleanly with theme.bg + subtle stone trim
+  ctx.fillStyle = theme.bg;
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+
+  ctx.translate(t.offsetX, t.offsetY);
+  ctx.scale(t.scale, t.scale);
 
   ctx.fillStyle = theme.bg;
   ctx.fillRect(0, 0, WORLD_W, WORLD_H);
@@ -388,6 +443,14 @@ export function drawDungeonArena(
   drawWalls(ctx);
   drawPillars(ctx, state);
   drawTorchGlow(ctx, state, theme, timeMs);
+
+  if (omenColor) {
+    ctx.save();
+    ctx.globalAlpha = 0.08 + 0.04 * Math.sin(timeMs / 420);
+    ctx.fillStyle = omenColor;
+    ctx.fillRect(WALL_THICKNESS, WALL_THICKNESS, WORLD_W - WALL_THICKNESS * 2, WORLD_H - WALL_THICKNESS * 2);
+    ctx.restore();
+  }
 
   const frame: 0 | 1 = Math.floor(timeMs / 280) % 2 === 0 ? 0 : 1;
 
@@ -416,6 +479,19 @@ export function drawDungeonArena(
     if (d < best) {
       best = d;
       nearby = ent;
+    }
+  }
+
+  for (const ent of state.entities) {
+    if (ent.encounter === 'chest' || ent.encounter === 'skull') {
+      ctx.save();
+      ctx.globalAlpha = 0.34 + 0.16 * Math.sin(timeMs / 240 + ent.x);
+      ctx.strokeStyle = ent.encounter === 'skull' ? theme.danger : theme.warning;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(ent.x, ent.y - 4, 15, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
   }
 

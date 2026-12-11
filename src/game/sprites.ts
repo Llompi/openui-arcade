@@ -402,6 +402,44 @@ const SHIELD_F1 = [
   '................',
 ];
 
+const SKULL_F0 = [
+  '.....kkkkkk.....',
+  '...kkBBBBBBkk...',
+  '..kBBWWWWWBBBk..',
+  '..kBWWWWWWWWBk..',
+  '.kBBWWWWWWWWBBk.',
+  '.kBWkkWWWWkkWBk.',
+  '.kBWkEkWWkEkWBk.',
+  '.kBBkkWWWWkkBBk.',
+  '..kBWWWkkWWWBk..',
+  '..kBWWkBBkWWBk..',
+  '...kBWWWWWWBk...',
+  '...kkBkBkBkBk...',
+  '....kWkWkWkWk...',
+  '....kkkkkkkkk...',
+  '...kssSSSSSssk..',
+  '..kkkkkkkkkkkk..',
+];
+
+const SKULL_F1 = [
+  '.....kkkkkk.....',
+  '...kkBBBBBBkk...',
+  '..kBBWWWWWBBBk..',
+  '..kBWWWWWWWWBk..',
+  '.kBBWWWWWWWWBBk.',
+  '.kBWkkWWWWkkWBk.',
+  '.kBWkFkWWkFkWBk.',
+  '.kBBkkWWWWkkBBk.',
+  '..kBWWWkkWWWBk..',
+  '..kBWWkBBkWWBk..',
+  '...kBWWWWWWBk...',
+  '...kkBkBkBkBk...',
+  '....kWkWkWkWk...',
+  '....kkkkkkkkk...',
+  '...kssSSSSSssk..',
+  '..kkkkkkkkkkkk..',
+];
+
 export const SPRITES: Record<SpriteId, SpriteDefinition> = {
   hero: {
     id: 'hero',
@@ -513,6 +551,21 @@ export const SPRITES: Record<SpriteId, SpriteDefinition> = {
       l: '#ffe66d',
     },
     frames: [padRows(16, 16, CHEST_F0), padRows(16, 16, CHEST_F1)],
+  },
+  skull: {
+    id: 'skull',
+    width: 16,
+    height: 16,
+    palette: {
+      k: '#120816',
+      W: '#f0ead8',
+      B: '#c2b9a7',
+      E: '#ff3b5c',
+      F: '#ff9d2e',
+      s: '#4a3d5c',
+      S: '#6c5885',
+    },
+    frames: [padRows(16, 16, SKULL_F0), padRows(16, 16, SKULL_F1)],
   },
   heart: {
     id: 'heart',

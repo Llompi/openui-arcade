@@ -1,6 +1,20 @@
 import { isElementNode, type ElementNode } from '@openuidev/lang-core';
+import {
+  measureCoinFlipHeight,
+  measureDiceTrayHeight,
+  measureSkullTrackHeight,
+  measureTarotHandHeight,
+} from './fateDraw.ts';
 import { measureTextWidth, wrapPixelText } from './pixelDraw.ts';
-import type { Rect, RendererInputState, ThemePalette } from './types.ts';
+import type {
+  CoinFlipProps,
+  DiceTrayProps,
+  Rect,
+  RendererInputState,
+  SkullTrackProps,
+  TarotHandProps,
+  ThemePalette,
+} from './types.ts';
 
 export interface LayoutNode {
   id: string;
@@ -96,7 +110,18 @@ export function layoutElement(
         return { id, element: el, rect: { x, y, w, h: 0 }, children: [] };
       }
       const hasWideChild = items.some((it) =>
-        ['ProgressBar', 'BarChart', 'LineChart', 'RadarChart', 'Table', 'Card'].includes(it.typeName),
+        [
+          'ProgressBar',
+          'BarChart',
+          'LineChart',
+          'RadarChart',
+          'Table',
+          'Card',
+          'TarotHand',
+          'DiceTray',
+          'CoinFlip',
+          'SkullTrack',
+        ].includes(it.typeName),
       );
       const cols = w < 380 ? (hasWideChild ? 1 : Math.min(items.length, 2)) : Math.min(items.length, 4);
       const colW = Math.floor((w - gap * (cols - 1)) / cols);
@@ -372,6 +397,26 @@ export function layoutElement(
         children,
         extra: { itemRects },
       };
+    }
+
+    case 'TarotHand': {
+      const h = measureTarotHandHeight(lc.ctx, props as unknown as TarotHandProps, w, lc.theme);
+      return { id, element: el, rect: { x, y, w, h }, children: [] };
+    }
+
+    case 'DiceTray': {
+      const h = measureDiceTrayHeight(lc.ctx, props as unknown as DiceTrayProps, w, lc.theme);
+      return { id, element: el, rect: { x, y, w, h }, children: [] };
+    }
+
+    case 'CoinFlip': {
+      const h = measureCoinFlipHeight(lc.ctx, props as unknown as CoinFlipProps);
+      return { id, element: el, rect: { x, y, w, h }, children: [] };
+    }
+
+    case 'SkullTrack': {
+      const h = measureSkullTrackHeight(lc.ctx, props as unknown as SkullTrackProps, w, lc.theme);
+      return { id, element: el, rect: { x, y, w, h }, children: [] };
     }
 
     default: {

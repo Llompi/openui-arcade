@@ -7,6 +7,12 @@ import {
   type StreamParser,
 } from '@openuidev/lang-core';
 import {
+  drawCoinFlip,
+  drawDiceTray,
+  drawSkullTrack,
+  drawTarotHand,
+} from './fateDraw.ts';
+import {
   drawCRTScanlines,
   drawFittedPixelText,
   drawNineSliceFrame,
@@ -28,6 +34,8 @@ import { getTheme } from './themes.ts';
 import type {
   BarChartProps,
   CanvasRendererOptions,
+  CoinFlipProps,
+  DiceTrayProps,
   GaugeProps,
   HitBox,
   LineChartProps,
@@ -35,6 +43,8 @@ import type {
   RadarChartProps,
   Rect,
   RendererInputState,
+  SkullTrackProps,
+  TarotHandProps,
   ThemeId,
   ThemePalette,
 } from './types.ts';
@@ -117,6 +127,7 @@ export class OpenUICanvasRenderer {
   private draggingSlider: HitBox | null = null;
   private loadingMessage = 'AWAITING ENCOUNTER UI...';
   private lastStreamAt = 0;
+  private lastRenderNowMs = 0;
   private lastViewport: Rect = { x: 0, y: 0, w: 640, h: 480 };
   private gamepadPrevButtons: boolean[] = [];
   private lastGamepadNavAt = 0;
@@ -253,6 +264,7 @@ export class OpenUICanvasRenderer {
 
   render(ctx: CanvasRenderingContext2D, viewport: Rect, nowMs = performance.now()): void {
     this.lastViewport = viewport;
+    this.lastRenderNowMs = nowMs;
     const pad = 16;
     const innerX = viewport.x + pad;
     const innerY = viewport.y + pad;
@@ -1011,6 +1023,63 @@ export class OpenUICanvasRenderer {
         return;
       }
 
+      case 'TarotHand': {
+        drawTarotHand(
+          ctx,
+          rect,
+          props as unknown as TarotHandProps,
+          this.theme,
+          hitBoxes,
+          this.inputState.hoveredId,
+          this.inputState.focusedId,
+          node.id,
+        );
+        return;
+      }
+
+      case 'DiceTray': {
+        drawDiceTray(
+          ctx,
+          rect,
+          props as unknown as DiceTrayProps,
+          this.theme,
+          hitBoxes,
+          this.inputState.hoveredId,
+          this.inputState.focusedId,
+          node.id,
+        );
+        return;
+      }
+
+      case 'CoinFlip': {
+        drawCoinFlip(
+          ctx,
+          rect,
+          props as unknown as CoinFlipProps,
+          this.theme,
+          hitBoxes,
+          this.inputState.hoveredId,
+          this.inputState.focusedId,
+          node.id,
+          this.lastRenderNowMs,
+        );
+        return;
+      }
+
+      case 'SkullTrack': {
+        drawSkullTrack(
+          ctx,
+          rect,
+          props as unknown as SkullTrackProps,
+          this.theme,
+          hitBoxes,
+          this.inputState.hoveredId,
+          this.inputState.focusedId,
+          node.id,
+        );
+        return;
+      }
+
       default: {
         if (offScreen) return;
         drawNineSliceFrame(ctx, rect, this.theme, { bg: this.theme.panelBgAlt, shadow: false, borderWidth: 1 });
@@ -1265,6 +1334,14 @@ export class OpenUICanvasRenderer {
       }
       case 'button': {
         this.options.onAudioEvent?.('confirm');
+        this.emitAction(hit.label, hit.action);
+        return;
+      }
+      case 'tarot':
+      case 'dice':
+      case 'coin':
+      case 'skull': {
+        this.options.onAudioEvent?.(hit.kind === 'dice' && hit.meta?.role === 'die' ? 'click' : 'confirm');
         this.emitAction(hit.label, hit.action);
         return;
       }

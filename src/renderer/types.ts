@@ -33,11 +33,79 @@ export interface Rect {
 
 export interface HitBox {
   id: string;
-  kind: 'button' | 'tab' | 'accordion' | 'toggle' | 'slider' | 'select' | 'input' | 'choice';
+  kind:
+    | 'button'
+    | 'tab'
+    | 'accordion'
+    | 'toggle'
+    | 'slider'
+    | 'select'
+    | 'input'
+    | 'choice'
+    | 'tarot'
+    | 'dice'
+    | 'coin'
+    | 'skull';
   rect: Rect;
   label: string;
   action?: unknown;
   meta?: Record<string, unknown>;
+}
+
+export interface TarotCardSpec {
+  id: string;
+  numeral: string;
+  name: string;
+  subtitle?: string;
+  effect: string;
+  curse?: string;
+  tone?: 'accent' | 'success' | 'warning' | 'danger' | 'info';
+  reversed?: boolean;
+  action?: unknown;
+}
+
+export interface TarotHandProps {
+  cards: TarotCardSpec[];
+  title?: string;
+  selectedId?: string;
+}
+
+export interface DiceSpec {
+  sides: number;
+  value: number;
+  locked?: boolean;
+  cursed?: boolean;
+}
+
+export interface DiceTrayProps {
+  dice: DiceSpec[];
+  target?: number;
+  label?: string;
+  rollAction?: unknown;
+  hint?: string;
+}
+
+export interface CoinSpec {
+  face: 'heads' | 'tails' | 'edge';
+  label?: string;
+}
+
+export interface CoinFlipProps {
+  coins: CoinSpec[];
+  label?: string;
+  headsReward?: string;
+  tailsRisk?: string;
+  streak?: number;
+  flipAction?: unknown;
+}
+
+export interface SkullTrackProps {
+  skulls: number;
+  maxSkulls: number;
+  checkpointTitle?: string;
+  ruleTwist?: string;
+  pushAction?: unknown;
+  cashoutAction?: unknown;
 }
 
 export interface ChartSeries {
@@ -93,6 +161,7 @@ export type SpriteId =
   | 'oracle'
   | 'torch'
   | 'chest'
+  | 'skull'
   | 'heart'
   | 'coin'
   | 'sword'
@@ -107,7 +176,7 @@ export interface SpriteDefinition {
   frames: [string[], string[]];
 }
 
-export type EncounterId = 'explore' | 'merchant' | 'dragon' | 'oracle' | 'playground';
+export type EncounterId = 'explore' | 'merchant' | 'dragon' | 'oracle' | 'chest' | 'skull' | 'playground';
 
 export interface JevQuestionAnswer {
   type: 'choice' | 'score' | 'noul';

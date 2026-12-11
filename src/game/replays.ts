@@ -1,11 +1,16 @@
-import type { JevDecisionResult, JevQuestionAnswer } from '../renderer/types.ts';
+import type { JevDecisionResult, JevQuestionAnswer, TarotCardSpec, DiceSpec, CoinSpec } from '../renderer/types.ts';
+import {
+  buildTarotHandForState,
+  getDominantCraft,
+  getEvolvedCoinSpec,
+} from './fateDirector.ts';
 import {
   getAvailableActions,
-  getQuestObjective,
   getShopPrices,
   type AvailableActionSpec,
   type GameProgressState,
 } from './progression.ts';
+import type { EncounterKind } from './tilemap.ts';
 
 export interface ReplayScene {
   id: string;
@@ -330,7 +335,25 @@ const ARCADE_SHOP_CONTROLS = [
   'clearBtn = Button("CLEAR", @GameAction("clear", "cart", "reset"), "ghost")',
 ].join('\n');
 
+const FATE_DECK_SHOWCASE = [
+  'root = Stack([heroCard, fateRow], 10)',
+  'heroCard = Card([tarot, dice, coins, skulls], hdr)',
+  'hdr = CardHeader("FATE & CHANCE DECK", "Adaptive Dungeon Mechanics", "TIER 2")',
+  'tarot = TarotHand([{id: "sun", numeral: "XIX", name: "THE SUN", effect: "+40% Fire DMG & +100g", tone: "warning", reversed: false, action: @GameAction("tarot_pick", "sun", "upright")}, {id: "death", numeral: "XIII", name: "DEATH", effect: "+2 Skulls & +220g", curse: "-16 HP Blood Toll", tone: "danger", reversed: true, action: @GameAction("tarot_pick", "death", "reversed")}], "ARCANA SPREAD")',
+  'dice = DiceTray([{sides: 8, value: 7, locked: true}, {sides: 8, value: 5, locked: false}, {sides: 20, value: 18, locked: false, cursed: true}], 18, "CURSED DICE POOL", @GameAction("dice_roll", "dragon", "void"), "Tap dice to lock; roll 18+ to shatter shield")',
+  'coins = CoinFlip([{face: "heads", label: "CROWN"}, {face: "edge", label: "GLITCH!"}], "BLACK MARKET WAGER", "+110g Edge Miracle", "-15g Tails", 2, @GameAction("coin_flip", "merchant", "wager"))',
+  'skulls = SkullTrack(2, 5, "SKULL CHECKPOINT 2/5", "Reversed Arcana & +1 Extra Die active", @GameAction("skull_push", "skull", "push"), @GameAction("skull_cashout", "skull", "cashout"))',
+  'fateRow = Buttons([leaveBtn], "row")',
+  'leaveBtn = Button("BACK TO DUNGEON", @GameAction("leave", "playground", "none"), "ghost")',
+].join('\n');
+
 export const PLAYGROUND_PRESETS: Array<{ id: string; name: string; description: string; openui: string }> = [
+  {
+    id: 'fate-deck-showcase',
+    name: 'Fate Deck: Tarot + Dice + Coins + Skulls',
+    description: 'Native TarotHand, variable-side DiceTray, Edge CoinFlip, and SkullTrack progression widgets.',
+    openui: FATE_DECK_SHOWCASE,
+  },
   {
     id: 'hero-telemetry-hud',
     name: 'Hero Telemetry HUD',
@@ -404,41 +427,84 @@ function buildActionButtons(actions: AvailableActionSpec[]): string[] {
   return [`actionRow = Buttons([${names.join(', ')}], "row")`, ...lines];
 }
 
+export function formatTarotCardsLiteral(cards: TarotCardSpec[]): string {
+  return (
+    '[' +
+    cards
+      .map((c) => {
+        const parts = [
+          `id: "${esc(c.id)}"`,
+          `numeral: "${esc(c.numeral)}"`,
+          `name: "${esc(c.name)}"`,
+          `effect: "${esc(c.effect)}"`,
+          c.curse ? `curse: "${esc(c.curse)}"` : null,
+          c.tone ? `tone: "${c.tone}"` : null,
+          `reversed: ${Boolean(c.reversed)}`,
+          `action: @GameAction("tarot_pick", "${esc(c.id)}", "${c.reversed ? 'reversed' : 'upright'}")`,
+        ].filter(Boolean);
+        return `{${parts.join(', ')}}`;
+      })
+      .join(', ') +
+    ']'
+  );
+}
+
+function formatDiceLiteral(dice: DiceSpec[]): string {
+  return (
+    '[' +
+    dice
+      .map(
+        (d) =>
+          `{sides: ${d.sides}, value: ${d.value}, locked: ${Boolean(d.locked)}, cursed: ${Boolean(d.cursed)}}`,
+      )
+      .join(', ') +
+    ']'
+  );
+}
+
+function formatCoinsLiteral(coins: CoinSpec[]): string {
+  return (
+    '[' +
+    coins
+      .map((c) => `{face: "${c.face}", label: "${esc(c.label || c.face.toUpperCase())}"}`)
+      .join(', ') +
+    ']'
+  );
+}
+
 export function buildDynamicScene(
   state: GameProgressState,
-  encounter: 'merchant' | 'dragon' | 'oracle',
+  encounter: EncounterKind,
   feedback: string,
   jev: JevDecisionResult,
 ): ReplayScene {
+  const f = state.fate;
   const actions = getAvailableActions(state, encounter);
   const btnLines = buildActionButtons(actions);
-  const quest = getQuestObjective(state);
+  const omenTag = f.omen.toUpperCase();
+  const relicBadge = f.relics.length > 0 ? `${f.relics.length} RELICS` : `OMEN: ${omenTag}`;
 
   if (encounter === 'oracle') {
-    const blessingLabel =
-      state.blessing === 'flame'
-        ? 'Flame Sigil (+40% Fire)'
-        : state.blessing === 'shadow'
-          ? 'Shadow Coin (-25% Shop)'
-          : state.blessing === 'aegis'
-            ? 'Aegis Ward (+40 Max HP)'
-            : 'None Yet';
+    const cards = buildTarotHandForState(f);
+    const skullSummary = `SKULL ${f.skulls}/${f.maxSkulls} • TAROT TIER ${f.craftTier.tarot}`;
+    const twistNote =
+      f.activeRuleTwists.at(-1) ??
+      (f.curses.length > 0 ? `Curses: ${f.curses.join(', ')}` : 'Tap any Arcana card to bind its power.');
     const openui = [
-      'root = Stack([oracleCard, actionRow], 8)',
-      'oracleCard = Card([statusRow, callout, questTable], hdr)',
-      `hdr = CardHeader("GUILD ORACLE", "${esc(quest.shortLabel)}", "LV ${state.level}")`,
+      'root = Stack([oracleCard, tarotWidget, skullMini, actionRow], 8)',
+      'oracleCard = Card([statusRow, callout], hdr)',
+      `hdr = CardHeader("GUILD ORACLE", "${esc(relicBadge)}", "TAROT T${f.craftTier.tarot}")`,
       'statusRow = Row([s1, s2], 8)',
-      `s1 = StatCard("BLESSING", "${esc(blessingLabel)}", "${state.blessing === 'none' ? '+100g Reward' : 'Active'}", "${state.blessing === 'none' ? 'warning' : 'success'}")`,
-      `s2 = StatCard("YOUR GOLD", "${state.gold}g", "Elixirs: ${state.inventory.elixirs}", "accent")`,
-      `callout = Callout("${state.blessing === 'none' ? 'CHOOSE YOUR BLESSING' : 'PROPHECY REVEALED'}", "${esc(feedback)}", "${state.blessing === 'none' ? 'info' : 'success'}")`,
-      'questTable = Table(cols, rows, "3-STEP DUNGEON QUEST")',
-      'cols = [{key: "step", label: "Quest"}, {key: "goal", label: "Goal"}, {key: "status", label: "State"}]',
-      `rows = [{step: "1. Oracle", goal: "Claim Blessing (+100g)", status: "${state.questStep > 1 ? 'DONE' : 'NOW'}"}, {step: "2. Shop", goal: "Buy Weapon or Shield", status: "${state.questStep > 2 ? 'DONE' : state.questStep === 2 ? 'NEXT' : 'LOCKED'}"}, {step: "3. Dragon", goal: "Slay Glitch Dragon", status: "${state.questStep === 4 ? 'CLEARED' : state.questStep === 3 ? 'READY' : 'LOCKED'}"}]`,
+      `s1 = StatCard("ARCANA CRAFT", "TIER ${f.craftTier.tarot}", "${cards.length} Cards Drawn", "${f.craftTier.tarot >= 2 ? 'warning' : 'info'}")`,
+      `s2 = StatCard("YOUR GOLD", "${state.gold}g", "Elixirs: ${state.inventory.elixirs} | HP ${state.hp}", "accent")`,
+      `callout = Callout("SCRYING POOL • ${esc(omenTag)}", "${esc(feedback)}", "${f.curses.length > 0 ? 'danger' : 'info'}")`,
+      `tarotWidget = TarotHand(${formatTarotCardsLiteral(cards)}, "CHOOSE AN ARCANA CARD")`,
+      `skullMini = SkullTrack(${f.skulls}, ${f.maxSkulls}, "${esc(skullSummary)}", "${esc(twistNote)}", @GameAction("skull_push", "oracle", "push"), @GameAction("skull_cashout", "oracle", "cashout"))`,
       ...btnLines,
     ].join('\n');
 
     return {
-      id: `oracle:dynamic:${state.questStep}`,
+      id: `oracle:dynamic:${f.actionNonce}`,
       encounter: 'oracle',
       title: 'Guild Oracle',
       jev,
@@ -448,41 +514,105 @@ export function buildDynamicScene(
 
   if (encounter === 'merchant') {
     const prices = getShopPrices(state);
-    const mood = jev.answers.mood?.choice ?? 'guarded';
-    const vaultText = state.secretVaultUnlocked
-      ? `VAULT OPEN (${prices.discountPct}% OFF)`
-      : prices.discountPct > 0
-        ? `${prices.discountPct}% OFF`
-        : 'Standard Prices';
+    const coinSpec = getEvolvedCoinSpec(f);
+    const coinsToRender =
+      f.lastCoins.length === coinSpec.count
+        ? f.lastCoins
+        : Array.from({ length: coinSpec.count }, (_, idx) => ({
+            face: (idx === 0 ? 'heads' : 'tails') as 'heads' | 'tails',
+            label: idx === 0 ? 'CROWN' : 'SKULL',
+          }));
     const rows = [
-      `{item: "Firebrand Blade", perk: "Unlocks Fire Slash", cost: "${state.inventory.firebrandBlade ? 'OWNED' : `${prices.firebrand}g`}"}`,
-      `{item: "Aegis Buckler", perk: "Unlocks Mirror Guard", cost: "${state.inventory.aegisBuckler ? 'OWNED' : `${prices.buckler}g`}"}`,
-      `{item: "Elixir Flask", perk: "Heal +60 HP in fight", cost: "${prices.elixir}g"}`,
+      `{item: "Firebrand Blade", perk: "Fire Slash (650+)", cost: "${state.inventory.firebrandBlade ? 'OWNED' : `${prices.firebrand}g`}"}`,
+      `{item: "Aegis Buckler", perk: "Mirror Guard", cost: "${state.inventory.aegisBuckler ? 'OWNED' : `${prices.buckler}g`}"}`,
+      `{item: "Elixir Flask", perk: "Heal +60 HP", cost: "${prices.elixir}g"}`,
     ];
     if (state.secretVaultUnlocked) {
       rows.unshift(
-        `{item: "Void Lance [VAULT]", perk: "1100 CRIT Skill!", cost: "${state.inventory.voidLance ? 'OWNED' : `${prices.voidLance}g`}"}`,
+        `{item: "Void Lance [VAULT]", perk: "1100 CRIT!", cost: "${state.inventory.voidLance ? 'OWNED' : `${prices.voidLance}g`}"}`,
       );
     }
 
     const openui = [
-      'root = Stack([shopCard, actionRow], 8)',
-      'shopCard = Card([statusRow, callout, waresTable], hdr)',
-      `hdr = CardHeader("GOBLIN SHOP", "Mood: ${esc(mood.toUpperCase())}", "${state.gold}g")`,
+      'root = Stack([shopCard, coinWager, haggleDice, waresCard, actionRow], 8)',
+      'shopCard = Card([statusRow, callout], hdr)',
+      `hdr = CardHeader("GOBLIN BAZAAR", "Omen: ${esc(omenTag)}", "${state.gold}g")`,
       'statusRow = Row([s1, s2], 8)',
-      `s1 = StatCard("YOUR GOLD", "${state.gold}g", "Elixirs: ${state.inventory.elixirs}", "accent")`,
-      `s2 = StatCard("DEAL TIER", "${esc(vaultText)}", "${state.secretVaultUnlocked ? 'Mythic Unlocked' : 'Try Haggle!'}", "${state.secretVaultUnlocked ? 'success' : 'info'}")`,
-      `callout = Callout("GRIX THE MERCHANT", "${esc(feedback)}", "${state.secretVaultUnlocked ? 'success' : 'warning'}")`,
-      'waresTable = Table(cols, rows, "GEAR & UNLOCKABLE SKILLS")',
+      `s1 = StatCard("YOUR GOLD", "${state.gold}g", "Relics: ${f.relics.length}", "accent")`,
+      `s2 = StatCard("VAULT STATUS", "${state.secretVaultUnlocked ? 'OPEN' : 'LOCKED'}", "Coin T${f.craftTier.coin} • Dice T${f.craftTier.dice}", "${state.secretVaultUnlocked ? 'success' : 'warning'}")`,
+      `callout = Callout("GRIX BLACK-MARKET", "${esc(feedback)}", "${state.secretVaultUnlocked ? 'success' : 'warning'}")`,
+      `coinWager = CoinFlip(${formatCoinsLiteral(coinsToRender)}, "DOUBLE-OR-NOTHING WAGER", "+45g+ Streak", "-15g & HP", ${f.coinStreak}, @GameAction("coin_flip", "merchant", "wager"))`,
+      `haggleDice = DiceTray(${formatDiceLiteral(f.lastDiceRoll)}, ${9 + f.skulls}, "VAULT HAGGLE DICE (T${f.craftTier.dice})", @GameAction("dice_roll", "merchant", "haggle"), "Tap dice to lock; roll ${9 + f.skulls}+ to win Vault & Gold")`,
+      'waresCard = Card([waresTable], null)',
+      'waresTable = Table(cols, rows, "BLACK-MARKET GEAR")',
       'cols = [{key: "item", label: "Item"}, {key: "perk", label: "Effect"}, {key: "cost", label: "Cost", align: "right"}]',
       `rows = [${rows.join(', ')}]`,
       ...btnLines,
     ].join('\n');
 
     return {
-      id: `merchant:dynamic:${state.secretVaultUnlocked ? 'vault' : 'base'}`,
+      id: `merchant:dynamic:${f.actionNonce}`,
       encounter: 'merchant',
       title: 'Goblin Shop',
+      jev,
+      openui,
+    };
+  }
+
+  if (encounter === 'chest') {
+    const mimicHint = f.chestMimicRevealed
+      ? 'MIMIC AWAKENED! Beat dice roll or bribe with a coin flip!'
+      : f.activeTwist === 'mimic'
+        ? 'The chest breathes softly... roll locked dice or risk a coin flip!'
+        : 'Crack the runes with Dice, flip a Mimic Coin, or pry it open!';
+    const twistCard = buildTarotHandForState(f).slice(0, 2);
+    const openui = [
+      'root = Stack([chestCard, lockDice, chestCoin, mimicTarot, actionRow], 8)',
+      'chestCard = Card([statusRow, callout], hdr)',
+      `hdr = CardHeader("CURSED CHEST", "${f.chestMimicRevealed ? 'MIMIC FORM' : 'RELIC CACHE'}", "SKULL ${f.skulls}")`,
+      'statusRow = Row([s1, s2], 8)',
+      `s1 = StatCard("RELICS FOUND", "${f.relics.length}/${8}", "${esc(f.relics.at(-1) ?? 'None Yet')}", "info")`,
+      `s2 = StatCard("LOOT MULTI", "${1 + f.skulls}x", "Omen: ${esc(omenTag)}", "warning")`,
+      `callout = Callout("${f.chestMimicRevealed ? 'TOOTHY MIMIC!' : 'IRONBOUND LOCK'}", "${esc(feedback || mimicHint)}", "${f.chestMimicRevealed ? 'danger' : 'warning'}")`,
+      `lockDice = DiceTray(${formatDiceLiteral(f.lastDiceRoll)}, ${8 + f.skulls}, "LOCKPICK DICE (BEAT ${8 + f.skulls}+)", @GameAction("dice_roll", "chest", "lockpick"), "Lock high faces, then roll to claim Relic + Gold")`,
+      `chestCoin = CoinFlip(${formatCoinsLiteral(f.lastCoins)}, "MIMIC WAGER", "Relic + Gold", "-14 HP Bite", ${f.coinStreak}, @GameAction("coin_flip", "chest", "wager"))`,
+      `mimicTarot = TarotHand(${formatTarotCardsLiteral(twistCard)}, "CURSED CHEST PACT")`,
+      ...btnLines,
+    ].join('\n');
+
+    return {
+      id: `chest:dynamic:${f.actionNonce}`,
+      encounter: 'dragon',
+      title: 'Cursed Chest',
+      jev,
+      openui,
+    };
+  }
+
+  if (encounter === 'skull') {
+    const cards = buildTarotHandForState(f).slice(0, 2);
+    const twistSummary =
+      f.activeRuleTwists.length > 0
+        ? f.activeRuleTwists.join(' | ')
+        : 'Push deeper to unlock extra Dice, Reversed Tarot, Glitch Edges, and huge cashouts.';
+    const relicText = f.relics.length > 0 ? f.relics.slice(-2).join(', ') : 'Push 2+ Skulls';
+    const openui = [
+      'root = Stack([skullCard, skullWidget, darkTarot, actionRow], 8)',
+      'skullCard = Card([statusRow, callout], hdr)',
+      `hdr = CardHeader("SKULL CHECKPOINT", "Streak Multiplier: ${1 + f.skulls}x", "${f.skulls}/${f.maxSkulls}")`,
+      'statusRow = Row([s1, s2], 8)',
+      `s1 = StatCard("CASHOUT VALUE", "${Math.max(50, f.skulls * 85)}g", "Full HP + Relic at 2+", "success")`,
+      `s2 = StatCard("RELIC BAG", "${f.relics.length} HELD", "${esc(relicText)}", "accent")`,
+      `callout = Callout("BLOOD ALTAR • ${esc(omenTag)}", "${esc(feedback)}", "danger")`,
+      `skullWidget = SkullTrack(${f.skulls}, ${f.maxSkulls}, "CHECKPOINT TIER ${f.skulls}/${f.maxSkulls}", "${esc(twistSummary)}", @GameAction("skull_push", "skull", "push"), @GameAction("skull_cashout", "skull", "cashout"))`,
+      `darkTarot = TarotHand(${formatTarotCardsLiteral(cards)}, "ALTAR ARCANA OFFER")`,
+      ...btnLines,
+    ].join('\n');
+
+    return {
+      id: `skull:dynamic:${f.actionNonce}`,
+      encounter: 'oracle',
+      title: 'Skull Checkpoint',
       jev,
       openui,
     };
@@ -495,12 +625,12 @@ export function buildDynamicScene(
       'winCard = Card([winRow, winCall, gearTable], hdr)',
       `hdr = CardHeader("SILICON DUNGEON CLEARED!", "Glitch Dragon Defeated", "LV ${state.level}")`,
       'winRow = Row([w1, w2], 8)',
-      `w1 = StatCard("HERO LEVEL", "LV ${state.level}", "+500 XP", "success")`,
+      `w1 = StatCard("HERO LEVEL", "LV ${state.level}", "${f.relics.length} Relics", "success")`,
       `w2 = StatCard("TREASURE", "${state.gold}g", "+300g Boss Loot", "accent")`,
       `winCall = Callout("* CROWN OF SILICON UNLOCKED!", "${esc(feedback)}", "success")`,
       'gearTable = Table(cols, rows, "RUN SUMMARY")',
       'cols = [{key: "metric", label: "Stat"}, {key: "val", label: "Result", align: "right"}]',
-      `rows = [{metric: "Turns Taken", val: "${state.stats.turnsTaken}"}, {metric: "Jev AI Decisions", val: "${state.stats.jevDecisions}"}, {metric: "Gold Spent", val: "${state.stats.goldSpent}g"}]`,
+      `rows = [{metric: "Turns Taken", val: "${state.stats.turnsTaken}"}, {metric: "Skulls Reached", val: "${f.skulls}/${f.maxSkulls}"}, {metric: "Relics Earned", val: "${f.relics.length}"}]`,
       ...btnLines,
     ].join('\n');
 
@@ -513,34 +643,29 @@ export function buildDynamicScene(
     };
   }
 
-  const intent = state.dragon.nextIntent.toUpperCase();
-  const hasTelemetry = state.turnLog.length >= 2;
-  const chartBlock = hasTelemetry
-    ? [
-        'chartCard = Card([dpsChart], hdr2)',
-        'hdr2 = CardHeader("COMBAT LOG", "Damage Dealt vs Taken", "LIVE")',
-        `dpsChart = LineChart([${state.turnLog.map((t) => `"${esc(t.turn)}"`).join(', ')}], [{label: "Dealt", values: [${state.turnLog.map((t) => t.dealt).join(', ')}]}, {label: "Taken", values: [${state.turnLog.map((t) => t.taken).join(', ')}]}], "BY TURN", 0)`,
-      ]
-    : [
-        'chartCard = Card([intentGauge], hdr2)',
-        'hdr2 = CardHeader("DRAGON INTENT", "Predicted Next Move", "THREAT")',
-        `intentGauge = Gauge("${esc(intent)} DANGER", ${intent === 'ENRAGE' ? 85 : intent === 'BREATH' ? 65 : 40}, 0, 100, "%", "${intent === 'ENRAGE' ? 'danger' : 'warning'}")`,
-      ];
+  const dom = getDominantCraft(f);
+  const fateCombatWidget =
+    dom === 'coin'
+      ? `fateCombat = CoinFlip(${formatCoinsLiteral(f.lastCoins)}, "COMBAT COIN REFLECT (T${f.craftTier.coin})", "Reflect ${340 + f.coinStreak * 150} DMG", "-10 HP", ${f.coinStreak}, @GameAction("coin_flip", "dragon", "strike"))`
+      : dom === 'tarot'
+        ? `fateCombat = TarotHand(${formatTarotCardsLiteral(buildTarotHandForState(f))}, "ARCANA COMBAT DRAW (T${f.craftTier.tarot})")`
+        : `fateCombat = DiceTray(${formatDiceLiteral(f.lastDiceRoll)}, ${10 + f.skulls}, "FATE STRIKE DICE (T${f.craftTier.dice})", @GameAction("dice_roll", "dragon", "strike"), "Roll to shatter Boss Shield; lock high faces!")`;
 
+  const intent = state.dragon.nextIntent.toUpperCase();
   const openui = [
-    `root = Stack([bossCard, chartCard, actionRow], 8)`,
+    'root = Stack([bossCard, fateCombat, actionRow], 8)',
     'bossCard = Card([bossHpBar, shieldBar, heroHpBar, combatCall], hdr)',
-    `hdr = CardHeader("GLITCH DRAGON", "Next Move: ${esc(intent)}", "BOSS")`,
+    `hdr = CardHeader("GLITCH DRAGON", "Next Move: ${esc(intent)} • Omen ${esc(omenTag)}", "SKULL ${f.skulls}")`,
     `bossHpBar = ProgressBar("BOSS HP", ${state.dragon.hp}, ${state.dragon.maxHp}, 10, "danger", true)`,
     `shieldBar = ProgressBar("SHIELD", ${state.dragon.shield}, ${state.dragon.maxShield}, 8, "info", true)`,
     `heroHpBar = ProgressBar("HERO HP", ${state.hp}, ${state.maxHp}, 10, "success", true)`,
     `combatCall = Callout("${state.stats.turnsTaken === 0 ? 'PREPARE FOR BATTLE' : 'TURN RESOLVED'}", "${esc(feedback)}", "${state.dragon.shield > 0 ? 'warning' : 'success'}")`,
-    ...chartBlock,
+    fateCombatWidget,
     ...btnLines,
   ].join('\n');
 
   return {
-    id: `dragon:turn:${state.stats.turnsTaken}`,
+    id: `dragon:turn:${state.stats.turnsTaken}:${f.actionNonce}`,
     encounter: 'dragon',
     title: 'Glitch Dragon',
     jev,

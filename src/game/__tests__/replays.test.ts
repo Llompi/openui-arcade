@@ -57,9 +57,10 @@ describe('REPLAY_SCENES', () => {
 });
 
 describe('PLAYGROUND_PRESETS', () => {
-  it('provides three showcase snippets', () => {
-    expect(PLAYGROUND_PRESETS).toHaveLength(3);
+  it('provides four showcase snippets including Fate Deck', () => {
+    expect(PLAYGROUND_PRESETS).toHaveLength(4);
     const names = PLAYGROUND_PRESETS.map((preset) => preset.name);
+    expect(names).toContain('Fate Deck: Tarot + Dice + Coins + Skulls');
     expect(names).toContain('Hero Telemetry HUD');
     expect(names).toContain('Boss Threat Matrix');
     expect(names).toContain('Arcade Shop & Controls');

@@ -18,6 +18,7 @@ const ALL_SPRITE_IDS: SpriteId[] = [
   'oracle',
   'torch',
   'chest',
+  'skull',
   'heart',
   'coin',
   'sword',
@@ -94,7 +95,7 @@ const THEME: ThemePalette = {
 const RECT: Rect = { x: 0, y: 0, w: WORLD_W, h: WORLD_H };
 
 describe('SPRITES catalogue', () => {
-  it('contains all 10 SpriteId entries', () => {
+  it('contains all 11 SpriteId entries', () => {
     for (const id of ALL_SPRITE_IDS) {
       expect(SPRITES[id]).toBeDefined();
       expect(SPRITES[id].id).toBe(id);
@@ -187,10 +188,11 @@ describe('createDungeonArena', () => {
     expect(dragon!.y).toBeLessThan(WORLD_H / 2);
   });
 
-  it('starts with decorative props and embers', () => {
+  it('starts with decorative torches, interactive chest/skull altars, and embers', () => {
     const state = createDungeonArena();
     expect(state.props.some((p) => p.sprite === 'torch')).toBe(true);
-    expect(state.props.some((p) => p.sprite === 'chest')).toBe(true);
+    expect(state.entities.some((e) => e.sprite === 'chest' && e.encounter === 'chest')).toBe(true);
+    expect(state.entities.some((e) => e.sprite === 'skull' && e.encounter === 'skull')).toBe(true);
     expect(state.embers.length).toBeGreaterThan(0);
   });
 });
