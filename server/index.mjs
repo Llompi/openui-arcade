@@ -6,7 +6,7 @@ import { URL } from 'node:url';
 
 const PORT = Number(process.env.PORT || 3456);
 const JEV_MODEL = '~typesafe/jev-latest';
-const OPENUI_MODEL = process.env.OPENUI_MODEL || 'google/gemini-2.5-flash';
+const OPENUI_MODEL = process.env.OPENUI_MODEL || 'google/gemini-4-neon';
 const KEY_FILE = path.join(os.homedir(), '.openui-arcade', 'openrouter-key.txt');
 
 function readOpenRouterKey() {
@@ -79,11 +79,12 @@ function formatJevAnswers(rawAnswers) {
         confidence: conf,
         probabilities: probs,
       };
-    } else if (typeof val.probability === 'number') {
+    } else if (typeof val.noul === 'number' || typeof val.probability === 'number') {
+      const p = typeof val.noul === 'number' ? val.noul : val.probability;
       formatted[qid] = {
         type: 'noul',
-        noul: val.probability,
-        confidence: val.probability >= 0.5 ? val.probability : 1 - val.probability,
+        noul: p,
+        confidence: p >= 0.5 ? p : 1 - p,
       };
     }
   }
@@ -167,7 +168,7 @@ async function handleOpenUIStream(req, res) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${key}`,
         'HTTP-Referer': 'https://burnthechat.com',
-        'X-Title': 'OpenUI Arcade — Silicon Dungeon',
+        'X-Title': 'OpenUI Arcade - Silicon Dungeon',
       },
       body: JSON.stringify({
         model,
