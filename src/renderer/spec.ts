@@ -406,7 +406,7 @@ export function generateArcadeSystemPrompt(): string {
       examples: [
         [
           'root = Stack([heroCard, actionRow])',
-          'heroCard = Card([hdr, hpBar, stats], hdr)',
+          'heroCard = Card([hpBar, stats], hdr)',
           'hdr = CardHeader("GOBLIN BAZAAR", "Floor 2 Merchant", "LIVE")',
           'hpBar = ProgressBar("HP", 82, 100, 10, "success", true)',
           'stats = Row([s1, s2], 8)',

@@ -18,6 +18,28 @@ function clampAnim(animT = 1): number {
   return Math.max(0, Math.min(1, animT));
 }
 
+function safeLabels(labels: unknown): string[] {
+  return Array.isArray(labels) ? labels.map((l) => String(l ?? '')) : [];
+}
+
+function safeSeries(series: unknown): Array<{ label: string; values: number[]; color?: string }> {
+  if (!Array.isArray(series)) return [];
+  const out: Array<{ label: string; values: number[]; color?: string }> = [];
+  for (const item of series) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const values = Array.isArray(rec.values)
+      ? rec.values.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0))
+      : [];
+    out.push({
+      label: typeof rec.label === 'string' ? rec.label : String(rec.label ?? ''),
+      values,
+      color: typeof rec.color === 'string' ? rec.color : undefined,
+    });
+  }
+  return out;
+}
+
 export function drawProgressBar(
   ctx: CanvasRenderingContext2D,
   rect: Rect,
@@ -162,8 +184,8 @@ export function drawBarChart(
     drawPixelText(ctx, props.title, rect.x + 4, rect.y + 4, theme.accent, 10, theme.fontFamily);
   }
 
-  const labels = props.labels ?? [];
-  const series = props.series ?? [];
+  const labels = safeLabels(props.labels);
+  const series = safeSeries(props.series);
   if (labels.length === 0 || series.length === 0) return;
 
   const allVals = series.flatMap((s) => s.values).filter((v) => Number.isFinite(v));
@@ -239,8 +261,8 @@ export function drawLineChart(
     drawPixelText(ctx, props.title, rect.x + 4, rect.y + 4, theme.accent, 10, theme.fontFamily);
   }
 
-  const labels = props.labels ?? [];
-  const series = props.series ?? [];
+  const labels = safeLabels(props.labels);
+  const series = safeSeries(props.series);
   if (labels.length === 0 || series.length === 0) return;
 
   const allVals = series.flatMap((s) => s.values).filter((v) => Number.isFinite(v));
@@ -306,8 +328,8 @@ export function drawRadarChart(
     drawPixelText(ctx, props.title, rect.x + 4, rect.y + 4, theme.accent, 10, theme.fontFamily);
   }
 
-  const axes = props.axes ?? [];
-  const series = props.series ?? [];
+  const axes = safeLabels(props.axes);
+  const series = safeSeries(props.series);
   if (axes.length < 3 || series.length === 0) return;
 
   const allVals = series.flatMap((s) => s.values).filter((v) => Number.isFinite(v));

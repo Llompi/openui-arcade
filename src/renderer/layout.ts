@@ -126,14 +126,29 @@ export function layoutElement(
       const innerW = Math.max(40, w - pad * 2);
       const children: LayoutNode[] = [];
       let cy = y + pad;
-      if (isElementNode(props.header)) {
-        const hdr = layoutElement(props.header, x + pad, cy, innerW, lc);
+      const headerNode = isElementNode(props.header) ? props.header : null;
+      if (headerNode) {
+        const hdr = layoutElement(headerNode, x + pad, cy, innerW, lc);
         if (hdr) {
           children.push(hdr);
           cy += hdr.rect.h + 10;
         }
       }
       for (const item of asArray(props.children)) {
+        if (headerNode && isElementNode(item)) {
+          const sameRef = item === headerNode;
+          const sameStmt =
+            Boolean(headerNode.statementId) && item.statementId === headerNode.statementId;
+          const sameComp =
+            Boolean(headerNode.componentId) && item.componentId === headerNode.componentId;
+          const sameTitleHeader =
+            item.typeName === 'CardHeader' &&
+            item.props?.title !== undefined &&
+            item.props.title === headerNode.props?.title;
+          if (sameRef || sameStmt || sameComp || sameTitleHeader) {
+            continue;
+          }
+        }
         const child = layoutElement(item, x + pad, cy, innerW, lc);
         if (child) {
           children.push(child);

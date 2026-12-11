@@ -452,8 +452,12 @@ void engine.checkServerStatus();
 window.setInterval(() => void engine.checkServerStatus(), 8000);
 
 function frame(nowMs: number): void {
-  engine.tickAndRender(ctx, { x: 0, y: 0, w: logicalWidth, h: logicalHeight }, nowMs);
   requestAnimationFrame(frame);
+  try {
+    engine.tickAndRender(ctx, { x: 0, y: 0, w: logicalWidth, h: logicalHeight }, nowMs);
+  } catch (err) {
+    console.error('Render frame error:', err);
+  }
 }
 
 requestAnimationFrame(frame);

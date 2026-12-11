@@ -128,4 +128,28 @@ describe('charts', () => {
     expect(calls).toContain('stroke');
     expect(calls).toContain('fillText');
   });
+
+  it('survives partial or malformed streaming chart props without throwing', () => {
+    const { ctx } = createMockCtx();
+    const partialSeries = [null, { label: 'Dealt' }, { label: 123, values: null }] as unknown as Array<{
+      label: string;
+      values: number[];
+    }>;
+
+    expect(() =>
+      drawBarChart(ctx, rect, { title: 'PARTIAL', labels: ['T1', 'T2'], series: partialSeries }, theme, 0.4),
+    ).not.toThrow();
+    expect(() =>
+      drawLineChart(ctx, rect, { title: 'PARTIAL', labels: ['T1', 'T2'], series: partialSeries }, theme, 0.4),
+    ).not.toThrow();
+    expect(() =>
+      drawRadarChart(
+        ctx,
+        rect,
+        { title: 'PARTIAL', axes: ['A', 'B', 'C'], series: partialSeries },
+        theme,
+        0.4,
+      ),
+    ).not.toThrow();
+  });
 });

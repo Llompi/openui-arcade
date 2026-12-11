@@ -355,7 +355,8 @@ export class OpenUICanvasRenderer {
     const vpTop = this.lastViewport.y;
     const offScreen = rect.y + rect.h < vpTop - 20 || rect.y > vpBottom + 20;
 
-    switch (el.typeName) {
+    try {
+      switch (el.typeName) {
       case 'Stack':
       case 'Row':
       case 'Buttons': {
@@ -948,6 +949,9 @@ export class OpenUICanvasRenderer {
           drawPixelText(ctx, lines[i], rect.x + 8, rect.y + 8 + i * 14, this.theme.textMuted, 9, this.theme.fontFamily);
         }
       }
+      }
+    } catch (err) {
+      console.error('Node draw error:', el.typeName, err);
     }
   }
 

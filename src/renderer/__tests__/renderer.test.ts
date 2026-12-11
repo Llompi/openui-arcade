@@ -3,6 +3,7 @@ import type { ActionEvent } from '@openuidev/lang-core';
 import { OpenUICanvasRenderer } from '../canvasRenderer.ts';
 import { layoutTree } from '../layout.ts';
 import { THEMES } from '../themes.ts';
+import { REPLAY_SCENES } from '../../game/replays.ts';
 
 function createMockCtx(): CanvasRenderingContext2D {
   const noop = vi.fn();
@@ -143,5 +144,36 @@ describe('OpenUICanvasRenderer', () => {
     // Verify layoutTree computes positive height
     const layout = layoutTree(renderer.getParseResult()!.root, 580, THEMES.rpg16, renderer.inputState, ctx);
     expect(layout.totalHeight).toBeGreaterThan(100);
+  });
+
+  it('renders every intermediate streaming chunk of dragon:strike without throwing', () => {
+    const renderer = new OpenUICanvasRenderer();
+    const ctx = createMockCtx();
+    const source = REPLAY_SCENES['dragon:strike'].openui;
+
+    for (let i = 0; i < source.length; i += 18) {
+      const slice = source.slice(i, i + 18);
+      const done = i + 18 >= source.length;
+      renderer.appendChunk(slice, done);
+      expect(() => renderer.render(ctx, { x: 8, y: 10, w: 374, h: 620 }, 1000 + i)).not.toThrow();
+    }
+    expect(renderer.getParseResult()?.meta.errors).toEqual([]);
+  });
+
+  it('deduplicates CardHeader when passed both in Card children and Card header prop', () => {
+    const renderer = new OpenUICanvasRenderer();
+    renderer.setSource(
+      [
+        'root = Card([hdr, body], hdr)',
+        'hdr = CardHeader("ACTION RESOLVED", "Crit Window", "HIT")',
+        'body = TextContent("You dealt 642 damage.", "body")',
+      ].join('\n'),
+      true,
+    );
+    const ctx = createMockCtx();
+    const layout = layoutTree(renderer.getParseResult()!.root, 360, THEMES.rpg16, renderer.inputState, ctx);
+    const cardChildren = layout.root?.children ?? [];
+    const headerCount = cardChildren.filter((c) => c.element.typeName === 'CardHeader').length;
+    expect(headerCount).toBe(1);
   });
 });

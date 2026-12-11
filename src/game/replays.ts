@@ -20,7 +20,7 @@ function jevDecision(summary: string, answers: Record<string, JevQuestionAnswer>
 
 const MERCHANT_INIT = [
   'root = Stack([merchantCard, inventoryCard, actionRow], 10)',
-  'merchantCard = Card([mhdr, mcall], mhdr)',
+  'merchantCard = Card([mcall], mhdr)',
   'mhdr = CardHeader("GOBLIN BLACK-MARKET", "Floor 2 :: Back-Alley Bazaar", "LIVE")',
   'mcall = Callout("DEAL OR NO DEAL", "Grix grins, gold-first, no refunds.", "warning")',
   'inventoryCard = Card([invTitle, invTable], null)',
@@ -36,7 +36,7 @@ const MERCHANT_INIT = [
 
 const MERCHANT_HAGGLE = [
   'root = Stack([haggleCard, priceCard, offerRow, actionRow], 10)',
-  'haggleCard = Card([hhdr, hcall], hhdr)',
+  'haggleCard = Card([hcall], hhdr)',
   'hhdr = CardHeader("HAGGLE PROTOCOL", "Grix squints at your purse", "TALK")',
   'hcall = Callout("NEGOTIATION", "He will not drop below 22g. Push your luck.", "warning")',
   'priceCard = Card([pcTitle, pc], null)',
@@ -53,7 +53,7 @@ const MERCHANT_HAGGLE = [
 
 const MERCHANT_BUY = [
   'root = Stack([receiptCard, totalsRow, actionRow], 10)',
-  'receiptCard = Card([rhdr, rcall, lootTable], rhdr)',
+  'receiptCard = Card([rcall, lootTable], rhdr)',
   'rhdr = CardHeader("PURCHASE COMPLETE", "Grix pockets your gold", "SOLD")',
   'rcall = Callout("DEAL SEALED", "Health Potion acquired. No refunds, no take-backs.", "success")',
   'lootTable = Table(lCols, lRows, "Your Loot")',
@@ -70,7 +70,7 @@ const MERCHANT_BUY = [
 
 const DRAGON_INIT = [
   'root = Stack([bossCard, vitalsRow, actionRow], 10)',
-  'bossCard = Card([bhdr, bcall], bhdr)',
+  'bossCard = Card([bcall], bhdr)',
   'bhdr = CardHeader("GLITCH DRAGON", "Boss Fight :: Data-Rot Cavern", "TIER 3")',
   'bcall = Callout("PHASE 1", "Segfault Wyrm online. Watch for counter-attacks.", "danger")',
   'vitalsRow = Row([hpBar, shieldBar], 10)',
@@ -84,7 +84,7 @@ const DRAGON_INIT = [
 
 const DRAGON_STRIKE = [
   'root = Stack([strikeCard, chartCard, actionRow], 10)',
-  'strikeCard = Card([shdr, dmgCall, hpBar, shieldBar], shdr)',
+  'strikeCard = Card([dmgCall, hpBar, shieldBar], shdr)',
   'shdr = CardHeader("ACTION RESOLVED", "Melee Strike :: Crit Window", "HIT")',
   'dmgCall = Callout("CRITICAL HIT", "You dealt 642 damage. Boss retaliates for 118.", "success")',
   'hpBar = ProgressBar("BOSS HP", 4158, 4800, 12, "danger", true)',
@@ -99,7 +99,7 @@ const DRAGON_STRIKE = [
 
 const DRAGON_ANALYZE = [
   'root = Stack([intelCard, radarRow, riskGauge, actionRow], 10)',
-  'intelCard = Card([ihdr, ical], ihdr)',
+  'intelCard = Card([ical], ihdr)',
   'ihdr = CardHeader("VULNERABILITY SCAN", "Jev Threat Model :: Live Inference", "INTEL")',
   'ical = Callout("COUNTER-ATTACK RISK", "Glitch Dragon is baiting a parry. Fire pierces its data shield.", "warning")',
   'radarRow = Row([radar, dpsCard], 10)',
@@ -116,7 +116,7 @@ const DRAGON_ANALYZE = [
 
 const ORACLE_INIT = [
   'root = Stack([boardCard, questsCard, fateRow], 10)',
-  'boardCard = Card([ohdr, ocall], ohdr)',
+  'boardCard = Card([ocall], ohdr)',
   'ohdr = CardHeader("GUILD ORACLE", "Quest Board :: Hall of Whispers", "OPEN")',
   'ocall = Callout("THE ORACLE SPEAKS", "Three threads of fate. Choose, or divine your own.", "info")',
   'questsCard = Card([tabs], null)',
@@ -132,7 +132,7 @@ const ORACLE_INIT = [
 
 const ORACLE_ACCEPT = [
   'root = Stack([acceptedCard, rewardRow, actionRow], 10)',
-  'acceptedCard = Card([ahdr, acall, detailTable], ahdr)',
+  'acceptedCard = Card([acall, detailTable], ahdr)',
   'ahdr = CardHeader("QUEST ACCEPTED", "Slay the Glitch Dragon", "ACTIVE")',
   'acall = Callout("BINDING OATH", "The Oracle threads your fate to the hunt.", "success")',
   'detailTable = Table(dCols, dRows, "Contract Terms")',
@@ -148,7 +148,7 @@ const ORACLE_ACCEPT = [
 
 const ORACLE_DIVINE = [
   'root = Stack([divCard, prophecyRow, actionRow], 10)',
-  'divCard = Card([dhdr, dcall, loreAccordion], dhdr)',
+  'divCard = Card([dcall, loreAccordion], dhdr)',
   'dhdr = CardHeader("DIVINATION", "Scrying Pool :: Thread Sight", "VISION")',
   'dcall = Callout("PROPHECY", "Fire pierces the wyrm. Strike when the risk gauge dips.", "info")',
   'loreAccordion = Accordion([{title: "Sign of the Flame", content: signA, defaultOpen: true}, {title: "Sign of the Shield", content: signB}])',
@@ -285,7 +285,7 @@ const HERO_TELEMETRY_HUD = [
 
 const BOSS_THREAT_MATRIX = [
   'root = Stack([tmHeader, tmCharts, tmCall, tmActions], 10)',
-  'tmHeader = Card([thHdr, riskGauge], thHdr)',
+  'tmHeader = Card([riskGauge], thHdr)',
   'thHdr = CardHeader("BOSS THREAT MATRIX", "Live predictive model", "LIVE")',
   'riskGauge = Gauge("COUNTER RISK", 71, 0, 100, "%", "danger")',
   'tmCharts = Row([dpsCard, dmgCard], 10)',
