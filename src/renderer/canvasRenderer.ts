@@ -113,6 +113,7 @@ export class OpenUICanvasRenderer {
   private charts: ChartDrawHooks;
 
   private hitBoxes: HitBox[] = [];
+  private draggingSlider: HitBox | null = null;
   private lastStreamAt = 0;
   private lastViewport: Rect = { x: 0, y: 0, w: 640, h: 480 };
   private gamepadPrevButtons: boolean[] = [];
@@ -171,6 +172,8 @@ export class OpenUICanvasRenderer {
     this.inputState.focusedId = null;
     this.inputState.hoveredId = null;
     this.inputState.activeInputId = null;
+    this.draggingSlider = null;
+    this.options.onActiveInputChange?.(null);
     this.parser = createStreamingParser(arcadeJSONSchema, 'Stack');
     this.options.onParseResult?.(null);
   }
@@ -948,8 +951,63 @@ export class OpenUICanvasRenderer {
     }
   }
 
+  hitTest(x: number, y: number): HitBox | null {
+    return this.hitBoxes.find((b) => pointInRect(x, y, b.rect)) ?? null;
+  }
+
+  getActiveInputMeta(): { id: string; name: string; value: string } | null {
+    if (!this.inputState.activeInputId) return null;
+    const box = this.hitBoxes.find((b) => b.id === this.inputState.activeInputId);
+    const name = asString(box?.meta?.name);
+    if (!box || !name) return null;
+    return {
+      id: box.id,
+      name,
+      value: this.inputState.inputs[name] ?? '',
+    };
+  }
+
+  setInputValue(name: string, value: string): void {
+    this.inputState.inputs[name] = value;
+  }
+
+  blurActiveInput(): void {
+    if (this.inputState.activeInputId !== null) {
+      this.inputState.activeInputId = null;
+      this.options.onActiveInputChange?.(null);
+    }
+  }
+
+  beginSliderDrag(x: number, y: number): boolean {
+    const hit = this.hitTest(x, y);
+    if (!hit || hit.kind !== 'slider') return false;
+    this.draggingSlider = hit;
+    this.inputState.focusedId = hit.id;
+    this.activateHitBox(hit, x);
+    return true;
+  }
+
+  updateSliderDrag(x: number): boolean {
+    const hit = this.draggingSlider;
+    if (!hit) return false;
+    const name = asString(hit.meta?.name);
+    const min = asNumber(hit.meta?.min, 0);
+    const max = Math.max(min + 1, asNumber(hit.meta?.max, 100));
+    const step = Math.max(0.01, asNumber(hit.meta?.step, 1));
+    if (hit.rect.w > 0) {
+      const ratio = Math.max(0, Math.min(1, (x - hit.rect.x) / hit.rect.w));
+      const raw = min + ratio * (max - min);
+      this.inputState.sliders[name] = Math.round(raw / step) * step;
+    }
+    return true;
+  }
+
+  endSliderDrag(): void {
+    this.draggingSlider = null;
+  }
+
   handlePointerMove(x: number, y: number): boolean {
-    const hit = this.hitBoxes.find((b) => pointInRect(x, y, b.rect));
+    const hit = this.hitTest(x, y);
     const nextHover = hit?.id ?? null;
     if (nextHover !== this.inputState.hoveredId) {
       this.inputState.hoveredId = nextHover;
@@ -963,9 +1021,9 @@ export class OpenUICanvasRenderer {
   }
 
   handlePointerDown(x: number, y: number): boolean {
-    const hit = this.hitBoxes.find((b) => pointInRect(x, y, b.rect));
+    const hit = this.hitTest(x, y);
     if (!hit) {
-      this.inputState.activeInputId = null;
+      this.blurActiveInput();
       return false;
     }
     this.inputState.focusedId = hit.id;
@@ -973,14 +1031,18 @@ export class OpenUICanvasRenderer {
     return true;
   }
 
-  handleWheel(deltaY: number): boolean {
+  scrollBy(deltaY: number): boolean {
     if (this.inputState.maxScroll <= 0) return false;
     const prev = this.inputState.scrollOffset;
     this.inputState.scrollOffset = Math.max(
       0,
-      Math.min(this.inputState.maxScroll, this.inputState.scrollOffset + deltaY * 0.65),
+      Math.min(this.inputState.maxScroll, this.inputState.scrollOffset + deltaY),
     );
     return this.inputState.scrollOffset !== prev;
+  }
+
+  handleWheel(deltaY: number): boolean {
+    return this.scrollBy(deltaY * 0.65);
   }
 
   handleKeyDown(key: string): boolean {
@@ -988,7 +1050,7 @@ export class OpenUICanvasRenderer {
       const box = this.hitBoxes.find((b) => b.id === this.inputState.activeInputId);
       const name = asString(box?.meta?.name);
       if (key === 'Escape' || key === 'Enter') {
-        this.inputState.activeInputId = null;
+        this.blurActiveInput();
         this.options.onAudioEvent?.('confirm');
         return true;
       }
@@ -1055,7 +1117,18 @@ export class OpenUICanvasRenderer {
   }
 
   private activateHitBox(hit: HitBox, pointerX?: number): void {
+    const prevInputId = this.inputState.activeInputId;
     this.inputState.activeInputId = hit.kind === 'input' ? hit.id : null;
+    if (hit.kind === 'input') {
+      const name = asString(hit.meta?.name);
+      this.options.onActiveInputChange?.({
+        id: hit.id,
+        name,
+        value: this.inputState.inputs[name] ?? '',
+      });
+    } else if (prevInputId !== null) {
+      this.options.onActiveInputChange?.(null);
+    }
 
     switch (hit.kind) {
       case 'tab': {

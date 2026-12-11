@@ -2,7 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>OPENUI ARCADE — Burn The Chatbox: Silicon Dungeon</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -38,7 +43,7 @@
             <option value="nes">Classic 8-Bit</option>
           </select>
           <button id="crt-toggle" class="tool-btn active" title="Toggle CRT Scanlines">CRT</button>
-          <button id="audio-toggle" class="tool-btn" title="Toggle 8-Bit Audio">SFX ON</button>
+          <button id="audio-toggle" class="tool-btn active" title="Toggle 8-Bit Audio">SFX ON</button>
           <button id="inspector-toggle" class="tool-btn active" title="Toggle Inspector Drawer">INSPECTOR</button>
           <span id="mode-pill" class="mode-pill replay">REPLAY MODE</span>
         </div>
@@ -47,6 +52,28 @@
       <main class="cabinet">
         <section class="stage-wrap">
           <canvas id="arcade-canvas" tabindex="0"></canvas>
+
+          <div class="touch-controls hidden" id="touch-controls" aria-label="Touch Game Controls">
+            <div class="dpad" id="touch-dpad">
+              <button type="button" class="dpad-btn up" data-dx="0" data-dy="-1" aria-label="Move Up">▲</button>
+              <button type="button" class="dpad-btn left" data-dx="-1" data-dy="0" aria-label="Move Left">◀</button>
+              <button type="button" class="dpad-btn right" data-dx="1" data-dy="0" aria-label="Move Right">▶</button>
+              <button type="button" class="dpad-btn down" data-dx="0" data-dy="1" aria-label="Move Down">▼</button>
+            </div>
+            <button type="button" class="engage-btn" id="touch-engage-btn" disabled>ENGAGE</button>
+          </div>
+
+          <input
+            id="mobile-canvas-input"
+            class="mobile-hidden-input"
+            type="text"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            aria-label="Canvas text input"
+          />
+
           <div class="stage-hint" id="stage-hint">
             WASD / Arrows: Move • E / Space: Engage NPC • Tab / Arrows / Enter: Navigate Canvas UI • Wheel: Scroll
           </div>

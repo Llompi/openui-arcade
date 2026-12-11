@@ -75,6 +75,11 @@ export class ArcadeAudio {
     }
   }
 
+  /** Unlock / resume Web Audio inside a user touch or click gesture (required on iOS Safari). */
+  unlock(): void {
+    this.ensureContext();
+  }
+
   /** Ultra-short quiet blip played while OpenUI tokens stream in. Throttled. */
   playTokenBlip(pitchIndex?: number): void {
     const now = Date.now();

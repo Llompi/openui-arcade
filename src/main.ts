@@ -1,7 +1,14 @@
 import './styles.css';
 import { ArcadeEngine } from './game/engine.ts';
 import { PLAYGROUND_PRESETS } from './game/replays.ts';
-import type { EncounterId, JevDecisionResult, OpenUIError, ParseResult, ThemeId } from './renderer/index.ts';
+import {
+  arcadeAudio,
+  type EncounterId,
+  type JevDecisionResult,
+  type OpenUIError,
+  type ParseResult,
+  type ThemeId,
+} from './renderer/index.ts';
 
 const canvas = document.getElementById('arcade-canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
@@ -13,6 +20,12 @@ const audioToggle = document.getElementById('audio-toggle') as HTMLButtonElement
 const inspectorToggle = document.getElementById('inspector-toggle') as HTMLButtonElement;
 const inspectorEl = document.getElementById('inspector') as HTMLElement;
 const modePill = document.getElementById('mode-pill') as HTMLElement;
+const stageHintEl = document.getElementById('stage-hint') as HTMLElement;
+
+const touchControlsEl = document.getElementById('touch-controls') as HTMLElement;
+const touchDpadEl = document.getElementById('touch-dpad') as HTMLElement;
+const touchEngageBtn = document.getElementById('touch-engage-btn') as HTMLButtonElement;
+const mobileCanvasInput = document.getElementById('mobile-canvas-input') as HTMLInputElement;
 
 const jevLatencyEl = document.getElementById('jev-latency') as HTMLElement;
 const jevSummaryEl = document.getElementById('jev-summary') as HTMLElement;
@@ -26,14 +39,18 @@ const playgroundInput = document.getElementById('playground-input') as HTMLTextA
 const playgroundStreamBtn = document.getElementById('playground-stream-btn') as HTMLButtonElement;
 const playgroundInstantBtn = document.getElementById('playground-instant-btn') as HTMLButtonElement;
 
+const isTouchDevice =
+  window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+const isNarrowMobile = window.matchMedia('(max-width: 768px)').matches;
+
 let logicalWidth = 800;
 let logicalHeight = 600;
 
 function resizeCanvas(): void {
   const rect = canvas.getBoundingClientRect();
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  logicalWidth = Math.max(320, Math.floor(rect.width));
-  logicalHeight = Math.max(240, Math.floor(rect.height));
+  logicalWidth = Math.max(280, Math.floor(rect.width));
+  logicalHeight = Math.max(200, Math.floor(rect.height));
   canvas.width = Math.floor(logicalWidth * dpr);
   canvas.height = Math.floor(logicalHeight * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -116,12 +133,42 @@ function renderStreamStatus(
   }
 }
 
+function updateTouchControlsVisibility(encounter: EncounterId): void {
+  const show = isTouchDevice && encounter === 'explore';
+  touchControlsEl.classList.toggle('hidden', !show);
+}
+
 const engine = new ArcadeEngine({
   onEncounterChange(encounter) {
     for (const btn of encounterNav.querySelectorAll<HTMLButtonElement>('.nav-btn')) {
       btn.classList.toggle('active', btn.dataset.encounter === encounter);
     }
     playgroundPanel.classList.toggle('hidden', encounter !== 'playground');
+    updateTouchControlsVisibility(encounter);
+  },
+  onNearbyChange(nearby) {
+    if (!nearby) {
+      touchEngageBtn.disabled = true;
+      touchEngageBtn.classList.remove('ready');
+      touchEngageBtn.textContent = 'ENGAGE';
+      return;
+    }
+    touchEngageBtn.disabled = false;
+    touchEngageBtn.classList.add('ready');
+    touchEngageBtn.textContent =
+      nearby === 'merchant' ? 'SHOP' : nearby === 'dragon' ? 'FIGHT' : 'ORACLE';
+  },
+  onActiveInputChange(active) {
+    if (!active) {
+      if (document.activeElement === mobileCanvasInput) {
+        mobileCanvasInput.blur();
+      }
+      return;
+    }
+    if (isTouchDevice) {
+      mobileCanvasInput.value = active.value;
+      mobileCanvasInput.focus({ preventScroll: true });
+    }
   },
   onJevUpdate: renderJevTelemetry,
   onStreamUpdate: renderStreamStatus,
@@ -130,6 +177,19 @@ const engine = new ArcadeEngine({
     modePill.className = `mode-pill ${liveReady ? 'live' : 'replay'}`;
   },
 });
+
+engine.setTouchMode(isTouchDevice);
+updateTouchControlsVisibility('explore');
+
+if (isTouchDevice) {
+  stageHintEl.textContent =
+    'Tap floor or D-Pad to move • Tap NPC to engage • Swipe to scroll UI';
+}
+
+if (isNarrowMobile) {
+  inspectorEl.classList.add('hidden');
+  inspectorToggle.classList.remove('active');
+}
 
 for (const preset of PLAYGROUND_PRESETS) {
   const opt = document.createElement('option');
@@ -150,6 +210,7 @@ playgroundPreset.addEventListener('change', () => {
 });
 
 playgroundStreamBtn.addEventListener('click', () => {
+  arcadeAudio.unlock();
   if (engine.getActiveEncounter() !== 'playground') {
     void engine.enterEncounter('playground');
   }
@@ -157,6 +218,7 @@ playgroundStreamBtn.addEventListener('click', () => {
 });
 
 playgroundInstantBtn.addEventListener('click', () => {
+  arcadeAudio.unlock();
   if (engine.getActiveEncounter() !== 'playground') {
     void engine.enterEncounter('playground');
   }
@@ -164,31 +226,34 @@ playgroundInstantBtn.addEventListener('click', () => {
 });
 
 encounterNav.addEventListener('click', (e) => {
+  arcadeAudio.unlock();
   const target = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-encounter]');
   if (!target?.dataset.encounter) return;
   const enc = target.dataset.encounter as EncounterId;
   void engine.enterEncounter(enc);
-  canvas.focus();
+  if (!isTouchDevice) canvas.focus();
 });
 
 themeSelect.addEventListener('change', () => {
   engine.setTheme(themeSelect.value as ThemeId);
-  canvas.focus();
+  if (!isTouchDevice) canvas.focus();
 });
 
 crtToggle.addEventListener('click', () => {
+  arcadeAudio.unlock();
   const next = !engine.renderer.isCRT();
   engine.setCRT(next);
   crtToggle.classList.toggle('active', next);
-  canvas.focus();
+  if (!isTouchDevice) canvas.focus();
 });
 
 audioToggle.addEventListener('click', () => {
   const nextMuted = !engine.isMuted();
   engine.setMuted(nextMuted);
+  if (!nextMuted) arcadeAudio.unlock();
   audioToggle.textContent = nextMuted ? 'SFX OFF' : 'SFX ON';
   audioToggle.classList.toggle('active', !nextMuted);
-  canvas.focus();
+  if (!isTouchDevice) canvas.focus();
 });
 
 inspectorToggle.addEventListener('click', () => {
@@ -197,21 +262,159 @@ inspectorToggle.addEventListener('click', () => {
   resizeCanvas();
 });
 
+// Wire hidden mobile input to active Canvas Input widget
+mobileCanvasInput.addEventListener('input', () => {
+  const active = engine.renderer.getActiveInputMeta();
+  if (active) {
+    engine.renderer.setInputValue(active.name, mobileCanvasInput.value);
+  }
+});
+
+mobileCanvasInput.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' || ev.key === 'Escape') {
+    ev.preventDefault();
+    engine.renderer.blurActiveInput();
+    mobileCanvasInput.blur();
+  }
+});
+
+mobileCanvasInput.addEventListener('blur', () => {
+  engine.renderer.blurActiveInput();
+});
+
+// Wire on-screen touch D-Pad and ENGAGE button
+for (const btn of touchDpadEl.querySelectorAll<HTMLButtonElement>('.dpad-btn')) {
+  const dx = Number(btn.dataset.dx || 0);
+  const dy = Number(btn.dataset.dy || 0);
+  const press = (ev: PointerEvent): void => {
+    ev.preventDefault();
+    arcadeAudio.unlock();
+    btn.classList.add('pressed');
+    engine.setVirtualDirection(dx, dy);
+  };
+  const release = (): void => {
+    btn.classList.remove('pressed');
+    engine.setVirtualDirection(0, 0);
+  };
+  btn.addEventListener('pointerdown', press);
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('pointerleave', release);
+}
+
+touchEngageBtn.addEventListener('pointerdown', (ev) => {
+  ev.preventDefault();
+  arcadeAudio.unlock();
+  engine.engageNearby();
+});
+
 function canvasCoords(ev: PointerEvent | MouseEvent): { x: number; y: number } {
   const rect = canvas.getBoundingClientRect();
   return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
 }
 
-canvas.addEventListener('mousemove', (ev) => {
+let activePointerId: number | null = null;
+let pointerStartY = 0;
+let pointerLastY = 0;
+let isDraggingScroll = false;
+let isDraggingSlider = false;
+
+canvas.addEventListener('pointerdown', (ev) => {
+  arcadeAudio.unlock();
+  if (!isTouchDevice) canvas.focus();
   const { x, y } = canvasCoords(ev);
-  engine.handleCanvasPointerMove(x, y, { x: 0, y: 0, w: logicalWidth, h: logicalHeight });
+  activePointerId = ev.pointerId;
+  pointerStartY = y;
+  pointerLastY = y;
+  isDraggingScroll = false;
+  isDraggingSlider = false;
+
+  if (engine.getActiveEncounter() !== 'explore') {
+    const viewport = { x: 0, y: 0, w: logicalWidth, h: logicalHeight };
+    const overlay = engine.getOverlayViewport(viewport);
+    if (x >= overlay.x && x <= overlay.x + overlay.w && y >= overlay.y && y <= overlay.y + overlay.h) {
+      if (engine.renderer.beginSliderDrag(x, y)) {
+        isDraggingSlider = true;
+      }
+    }
+  }
+
+  try {
+    canvas.setPointerCapture(ev.pointerId);
+  } catch {
+    // ignore if unsupported
+  }
 });
 
-canvas.addEventListener('mousedown', (ev) => {
-  canvas.focus();
+canvas.addEventListener('pointermove', (ev) => {
   const { x, y } = canvasCoords(ev);
-  engine.handleCanvasPointerDown(x, y, { x: 0, y: 0, w: logicalWidth, h: logicalHeight });
+  const viewport = { x: 0, y: 0, w: logicalWidth, h: logicalHeight };
+
+  if (activePointerId === ev.pointerId) {
+    if (isDraggingSlider) {
+      engine.renderer.updateSliderDrag(x);
+      return;
+    }
+    if (engine.getActiveEncounter() !== 'explore') {
+      if (!isDraggingScroll && Math.abs(y - pointerStartY) > 8) {
+        isDraggingScroll = true;
+      }
+      if (isDraggingScroll) {
+        engine.renderer.scrollBy(pointerLastY - y);
+        pointerLastY = y;
+        return;
+      }
+    }
+  }
+
+  if (ev.pointerType === 'mouse') {
+    engine.handleCanvasPointerMove(x, y, viewport);
+  }
 });
+
+function endPointer(ev: PointerEvent): void {
+  if (activePointerId !== ev.pointerId) return;
+  const { x, y } = canvasCoords(ev);
+  const viewport = { x: 0, y: 0, w: logicalWidth, h: logicalHeight };
+
+  if (isDraggingSlider) {
+    engine.renderer.endSliderDrag();
+  } else if (!isDraggingScroll && ev.type === 'pointerup') {
+    engine.handleCanvasPointerDown(x, y, viewport);
+  }
+
+  activePointerId = null;
+  isDraggingScroll = false;
+  isDraggingSlider = false;
+  try {
+    if (canvas.hasPointerCapture(ev.pointerId)) {
+      canvas.releasePointerCapture(ev.pointerId);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+
+// Prevent iOS Safari bounce / double-tap zoom inside canvas
+canvas.addEventListener(
+  'touchstart',
+  (ev) => {
+    arcadeAudio.unlock();
+    ev.preventDefault();
+  },
+  { passive: false },
+);
+
+canvas.addEventListener(
+  'touchmove',
+  (ev) => {
+    ev.preventDefault();
+  },
+  { passive: false },
+);
 
 canvas.addEventListener(
   'wheel',
@@ -224,7 +427,12 @@ canvas.addEventListener(
 
 window.addEventListener('keydown', (ev) => {
   const activeEl = document.activeElement;
-  if (activeEl === playgroundInput || activeEl === themeSelect || activeEl === playgroundPreset) {
+  if (
+    activeEl === playgroundInput ||
+    activeEl === themeSelect ||
+    activeEl === playgroundPreset ||
+    activeEl === mobileCanvasInput
+  ) {
     return;
   }
   engine.setKeyState(ev.key, true);

@@ -331,21 +331,36 @@ function drawEmbers(ctx: CanvasRenderingContext2D, state: DungeonArenaState, the
   ctx.globalAlpha = 1;
 }
 
-function drawBadge(ctx: CanvasRenderingContext2D, x: number, y: number, theme: ThemePalette): void {
-  const text = '[E / SPACE] ENGAGE';
-  const w = 108;
-  const h = 16;
-  const bx = Math.round(x - w / 2);
-  const by = Math.round(y - h);
+function drawBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  theme: ThemePalette,
+  touchMode = false,
+): void {
+  const text = touchMode ? 'TAP TO ENGAGE' : '[E / SPACE] ENGAGE';
+  ctx.save();
+  ctx.font = '6px "Press Start 2P", monospace';
+  const measured = typeof ctx.measureText === 'function' ? ctx.measureText(text).width : text.length * 7;
+  const w = Math.min(WORLD_W - WALL_THICKNESS * 2 - 4, Math.max(84, Math.ceil(measured) + 12));
+  const h = 14;
+  const minBx = WALL_THICKNESS + 2;
+  const maxBx = WORLD_W - WALL_THICKNESS - w - 2;
+  const minBy = WALL_THICKNESS + 2;
+  const maxBy = WORLD_H - WALL_THICKNESS - h - 2;
+  const bx = Math.max(minBx, Math.min(maxBx, Math.round(x - w / 2)));
+  const by = Math.max(minBy, Math.min(maxBy, Math.round(y - h)));
   ctx.fillStyle = theme.borderOuter;
   ctx.fillRect(bx - 1, by - 1, w + 2, h + 2);
   ctx.fillStyle = theme.borderInner;
   ctx.fillRect(bx, by, w, h);
-  ctx.fillStyle = theme.accentText;
-  ctx.font = '8px "Press Start 2P", monospace';
+  ctx.fillStyle = theme.panelBg;
+  ctx.fillRect(bx + 1, by + 1, w - 2, h - 2);
+  ctx.fillStyle = theme.accent;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, bx + w / 2, by + h / 2 + 1);
+  ctx.restore();
 }
 
 export function drawDungeonArena(
@@ -354,6 +369,7 @@ export function drawDungeonArena(
   state: DungeonArenaState,
   theme: ThemePalette,
   timeMs: number,
+  touchMode = false,
 ): void {
   const sx = rect.w / WORLD_W;
   const sy = rect.h / WORLD_H;
@@ -415,7 +431,7 @@ export function drawDungeonArena(
   if (nearby) {
     const def = SPRITES[nearby.sprite];
     const badgeY = nearby.y - def.height * SPRITE_SCALE - 10;
-    drawBadge(ctx, nearby.x, badgeY, theme);
+    drawBadge(ctx, nearby.x, badgeY, theme, touchMode);
   }
 
   ctx.restore();

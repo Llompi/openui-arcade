@@ -151,6 +151,7 @@ export interface CanvasRendererOptions {
   onParseResult?: (result: ParseResult | null) => void;
   onError?: (errors: OpenUIError[]) => void;
   onAudioEvent?: (kind: 'blip' | 'hover' | 'click' | 'confirm') => void;
+  onActiveInputChange?: (active: { id: string; name: string; value: string } | null) => void;
 }
 
 export type { ActionEvent, ElementNode, OpenUIError, ParseResult };

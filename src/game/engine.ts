@@ -31,6 +31,8 @@ export interface EngineCallbacks {
   onJevUpdate?: (jev: JevDecisionResult | null) => void;
   onStreamUpdate?: (code: string, isStreaming: boolean, parseResult: ParseResult | null, errors: OpenUIError[]) => void;
   onStatusChange?: (liveReady: boolean) => void;
+  onNearbyChange?: (nearby: EncounterKind | null) => void;
+  onActiveInputChange?: (active: { id: string; name: string; value: string } | null) => void;
 }
 
 interface JevQuestionSpec {
@@ -117,6 +119,9 @@ export class ArcadeEngine {
   private nearbyEncounter: EncounterKind | null = null;
   private liveAvailable = false;
   private keysDown = new Set<string>();
+  private virtualDir = { dx: 0, dy: 0 };
+  private walkTarget: { x: number; y: number } | null = null;
+  private touchMode = false;
   private replayTimer: number | null = null;
   private streamAbort: AbortController | null = null;
   private lastTickMs = 0;
@@ -143,6 +148,9 @@ export class ArcadeEngine {
       onAction: (ev) => this.handleRendererAction(ev),
       onError: (errs) => {
         this.latestErrors = errs;
+      },
+      onActiveInputChange: (active) => {
+        this.callbacks.onActiveInputChange?.(active);
       },
       onAudioEvent: (kind) => {
         if (kind === 'blip') {
@@ -174,6 +182,28 @@ export class ArcadeEngine {
 
   getActiveEncounter(): EncounterId {
     return this.activeEncounter;
+  }
+
+  getNearbyEncounter(): EncounterKind | null {
+    return this.nearbyEncounter;
+  }
+
+  setTouchMode(enabled: boolean): void {
+    this.touchMode = enabled;
+  }
+
+  setVirtualDirection(dx: number, dy: number): void {
+    this.virtualDir.dx = dx;
+    this.virtualDir.dy = dy;
+    if (dx !== 0 || dy !== 0) {
+      this.walkTarget = null;
+    }
+  }
+
+  engageNearby(): boolean {
+    if (this.activeEncounter !== 'explore' || !this.nearbyEncounter) return false;
+    void this.enterEncounter(this.nearbyEncounter);
+    return true;
   }
 
   setTheme(theme: ThemeId): void {
@@ -227,15 +257,16 @@ export class ArcadeEngine {
 
   handleCanvasPointerDown(x: number, y: number, viewport: Rect): void {
     if (this.activeEncounter === 'explore') {
-      // Allow clicking directly on an NPC sprite in explore mode to jump right in
       const worldX = (x / Math.max(1, viewport.w)) * WORLD_W;
       const worldY = (y / Math.max(1, viewport.h)) * WORLD_H;
       for (const ent of this.arena.entities) {
-        if (Math.hypot(ent.x - worldX, ent.y - 12 - worldY) < 28) {
+        if (Math.hypot(ent.x - worldX, ent.y - 12 - worldY) < 34) {
+          this.walkTarget = null;
           void this.enterEncounter(ent.encounter);
           return;
         }
       }
+      this.walkTarget = { x: worldX, y: worldY };
       return;
     }
 
@@ -252,6 +283,7 @@ export class ArcadeEngine {
 
   enterExplore(): void {
     this.cancelStreaming();
+    this.walkTarget = null;
     this.activeEncounter = 'explore';
     this.callbacks.onEncounterChange?.('explore');
     this.callbacks.onJevUpdate?.(null);
@@ -480,15 +512,16 @@ export class ArcadeEngine {
     }
   }
 
-  private getOverlayViewport(viewport: Rect): Rect {
-    const marginX = Math.max(18, Math.round(viewport.w * 0.05));
-    const marginY = Math.max(18, Math.round(viewport.h * 0.06));
+  getOverlayViewport(viewport: Rect): Rect {
+    const narrow = viewport.w < 540;
+    const marginX = narrow ? 8 : Math.max(18, Math.round(viewport.w * 0.05));
+    const marginY = narrow ? 10 : Math.max(18, Math.round(viewport.h * 0.06));
     const maxW = Math.min(760, viewport.w - marginX * 2);
     return {
       x: Math.round(viewport.x + (viewport.w - maxW) / 2),
       y: Math.round(viewport.y + marginY),
-      w: Math.max(260, maxW),
-      h: Math.max(240, viewport.h - marginY * 2),
+      w: Math.max(240, maxW),
+      h: Math.max(200, viewport.h - marginY * 2),
     };
   }
 
@@ -497,38 +530,80 @@ export class ArcadeEngine {
     this.lastTickMs = nowMs;
 
     if (this.activeEncounter === 'explore') {
-      let dx = 0;
-      let dy = 0;
+      let dx = this.virtualDir.dx;
+      let dy = this.virtualDir.dy;
       if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) dx -= 1;
       if (this.keysDown.has('d') || this.keysDown.has('arrowright')) dx += 1;
       if (this.keysDown.has('w') || this.keysDown.has('arrowup')) dy -= 1;
       if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) dy += 1;
 
+      if (dx !== 0 || dy !== 0) {
+        this.walkTarget = null;
+      } else if (this.walkTarget) {
+        const wdx = this.walkTarget.x - this.arena.px;
+        const wdy = this.walkTarget.y - this.arena.py;
+        const dist = Math.hypot(wdx, wdy);
+        if (dist <= 6) {
+          this.walkTarget = null;
+        } else {
+          dx = wdx / dist;
+          dy = wdy / dist;
+        }
+      }
+
+      const prevNearby = this.nearbyEncounter;
       const res = updateDungeonArena(this.arena, dtSec, { dx, dy });
       this.nearbyEncounter = res.nearbyEncounter;
+      if (this.nearbyEncounter !== prevNearby) {
+        this.callbacks.onNearbyChange?.(this.nearbyEncounter);
+      }
     } else {
       updateDungeonArena(this.arena, dtSec, { dx: 0, dy: 0 });
       this.renderer.pollGamepad(nowMs);
     }
 
     const theme = this.renderer.getTheme();
-    drawDungeonArena(ctx, viewport, this.arena, theme, nowMs);
+    drawDungeonArena(ctx, viewport, this.arena, theme, nowMs, this.touchMode);
+
+    if (this.activeEncounter === 'explore' && this.walkTarget) {
+      const tx = Math.round((this.walkTarget.x / WORLD_W) * viewport.w);
+      const ty = Math.round((this.walkTarget.y / WORLD_H) * viewport.h);
+      const pulse = 6 + Math.sin(nowMs / 140) * 2;
+      ctx.save();
+      ctx.strokeStyle = theme.accent;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(tx - pulse, ty - pulse, pulse * 2, pulse * 2);
+      ctx.restore();
+    }
 
     // Compact Canvas-native Hero HUD strip at top-left
+    const compactHud = viewport.w < 460;
+    const hudX = compactHud ? 8 : 12;
+    const hudY = compactHud ? 8 : 12;
+    const hudW = compactHud ? 196 : 232;
+    const hudH = compactHud ? 28 : 34;
     ctx.save();
-    ctx.fillStyle = 'rgba(8, 10, 20, 0.82)';
-    ctx.fillRect(12, 12, 232, 34);
+    ctx.fillStyle = 'rgba(8, 10, 20, 0.84)';
+    ctx.fillRect(hudX, hudY, hudW, hudH);
     ctx.strokeStyle = theme.borderInner;
     ctx.lineWidth = 2;
-    ctx.strokeRect(12, 12, 232, 34);
-    drawSprite(ctx, 'heart', 18, 17, 1.5, 0, false);
-    ctx.font = `9px ${theme.fontFamily}`;
+    ctx.strokeRect(hudX, hudY, hudW, hudH);
+    drawSprite(ctx, 'heart', hudX + 6, hudY + (compactHud ? 4 : 5), compactHud ? 1.25 : 1.5, 0, false);
+    ctx.font = `${compactHud ? 8 : 9}px ${theme.fontFamily}`;
     ctx.fillStyle = theme.text;
     ctx.textBaseline = 'top';
-    ctx.fillText(`HP ${this.hero.hp}/${this.hero.maxHp}`, 46, 23);
-    drawSprite(ctx, 'coin', 140, 17, 1.5, Math.floor(nowMs / 300) % 2 === 0 ? 0 : 1, false);
+    ctx.fillText(`HP ${this.hero.hp}/${this.hero.maxHp}`, hudX + (compactHud ? 30 : 34), hudY + (compactHud ? 10 : 11));
+    drawSprite(
+      ctx,
+      'coin',
+      hudX + (compactHud ? 116 : 128),
+      hudY + (compactHud ? 4 : 5),
+      compactHud ? 1.25 : 1.5,
+      Math.floor(nowMs / 300) % 2 === 0 ? 0 : 1,
+      false,
+    );
     ctx.fillStyle = theme.accent;
-    ctx.fillText(`${this.hero.gold}g`, 168, 23);
+    ctx.fillText(`${this.hero.gold}g`, hudX + (compactHud ? 140 : 156), hudY + (compactHud ? 10 : 11));
     ctx.restore();
 
     if (this.activeEncounter !== 'explore') {
