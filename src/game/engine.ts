@@ -1,7 +1,9 @@
 import {
   OpenUICanvasRenderer,
   arcadeAudio,
+  drawFittedPixelText,
   generateArcadeSystemPrompt,
+  wrapPixelText,
   type ActionEvent,
   type EncounterId,
   type JevDecisionResult,
@@ -172,10 +174,11 @@ export class ArcadeEngine {
   async checkServerStatus(): Promise<boolean> {
     try {
       const res = await fetch('/api/status');
-      if (!res.ok) throw new Error('status unavailable');
+      if (!res.ok) throw new Error(`status HTTP ${res.status}`);
       const data = (await res.json()) as { liveReady?: boolean };
       this.liveAvailable = Boolean(data.liveReady);
-    } catch {
+    } catch (err) {
+      console.warn('API status check unavailable, using replay mode:', err);
       this.liveAvailable = false;
     }
     this.callbacks.onStatusChange?.(this.liveAvailable && !this.forceReplay);
@@ -556,9 +559,9 @@ export class ArcadeEngine {
               const res = this.renderer.setSource(cleaned, false);
               this.callbacks.onStreamUpdate?.(cleaned, true, res, this.latestErrors);
             }
-          } catch {
-            // ignore keepalive
-          }
+            } catch (parseErr) {
+              console.warn('Ignoring malformed SSE chunk:', parseErr);
+            }
         }
       }
       window.clearTimeout(ttftTimer);
@@ -760,11 +763,8 @@ export class ArcadeEngine {
       ctx.strokeStyle = theme.accent;
       ctx.lineWidth = 1;
       ctx.strokeRect(hudX, qY, qW, 22);
-      ctx.font = `8px ${theme.fontFamily}`;
-      ctx.fillStyle = theme.accent;
-      ctx.textBaseline = 'middle';
-      ctx.fillText(qText, hudX + 8, qY + 11);
       ctx.restore();
+      drawFittedPixelText(ctx, qText, hudX + 8, qY + 7, qW - 16, theme.accent, 8, 6, theme.fontFamily);
     }
 
     if (this.activeEncounter !== 'explore') {
@@ -794,25 +794,50 @@ export class ArcadeEngine {
 
     // Animated Unlock Toast banner (rendered above everything when active)
     if (this.progress.unlockToast && nowMs < this.progress.unlockToast.untilMs) {
-      const toastW = Math.min(viewport.w - 20, 340);
-      const toastH = 44;
+      const toastW = Math.min(viewport.w - 16, 356);
+      const subLines = wrapPixelText(
+        ctx,
+        this.progress.unlockToast.subtitle,
+        toastW - 20,
+        8,
+        theme.fontFamily,
+      );
+      const toastH = 26 + subLines.length * 13 + 4;
       const tx = Math.round(viewport.x + (viewport.w - toastW) / 2);
-      const ty = Math.round(viewport.y + 12);
+      const ty = Math.round(viewport.y + 10);
       ctx.save();
       ctx.fillStyle = theme.panelBg;
       ctx.fillRect(tx, ty, toastW, toastH);
       ctx.strokeStyle = theme.success;
       ctx.lineWidth = 2;
       ctx.strokeRect(tx, ty, toastW, toastH);
-      ctx.font = `9px ${theme.fontFamily}`;
-      ctx.fillStyle = theme.success;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillText(`★ ${this.progress.unlockToast.title}`, tx + toastW / 2, ty + 8);
-      ctx.font = `8px ${theme.fontFamily}`;
-      ctx.fillStyle = theme.text;
-      ctx.fillText(this.progress.unlockToast.subtitle, tx + toastW / 2, ty + 24);
       ctx.restore();
+      drawFittedPixelText(
+        ctx,
+        `* ${this.progress.unlockToast.title}`,
+        tx + toastW / 2,
+        ty + 7,
+        toastW - 16,
+        theme.success,
+        9,
+        7,
+        theme.fontFamily,
+        'center',
+      );
+      for (let i = 0; i < subLines.length; i++) {
+        drawFittedPixelText(
+          ctx,
+          subLines[i],
+          tx + toastW / 2,
+          ty + 23 + i * 13,
+          toastW - 16,
+          theme.text,
+          8,
+          6,
+          theme.fontFamily,
+          'center',
+        );
+      }
     }
   }
 }

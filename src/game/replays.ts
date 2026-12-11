@@ -497,7 +497,7 @@ export function buildDynamicScene(
       'winRow = Row([w1, w2], 8)',
       `w1 = StatCard("HERO LEVEL", "LV ${state.level}", "+500 XP", "success")`,
       `w2 = StatCard("TREASURE", "${state.gold}g", "+300g Boss Loot", "accent")`,
-      `winCall = Callout("★ CROWN OF SILICON UNLOCKED!", "${esc(feedback)}", "success")`,
+      `winCall = Callout("* CROWN OF SILICON UNLOCKED!", "${esc(feedback)}", "success")`,
       'gearTable = Table(cols, rows, "RUN SUMMARY")',
       'cols = [{key: "metric", label: "Stat"}, {key: "val", label: "Result", align: "right"}]',
       `rows = [{metric: "Turns Taken", val: "${state.stats.turnsTaken}"}, {metric: "Jev AI Decisions", val: "${state.stats.jevDecisions}"}, {metric: "Gold Spent", val: "${state.stats.goldSpent}g"}]`,

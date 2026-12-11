@@ -113,8 +113,8 @@ export function getQuestObjective(state: GameProgressState): {
     case 4:
     default:
       return {
-        stepLabel: `★ VICTORY! LV ${state.level} DRAGONSLAYER`,
-        shortLabel: `★ VICTORY! LV ${state.level}`,
+        stepLabel: `* VICTORY! LV ${state.level} DRAGONSLAYER`,
+        shortLabel: `* VICTORY! LV ${state.level}`,
         recommendedEncounter: null,
       };
   }

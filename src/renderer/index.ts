@@ -11,9 +11,11 @@ export {
 export { layoutElement, layoutTree, type LayoutNode, type LayoutResult } from './layout.ts';
 export {
   drawCRTScanlines,
+  drawFittedPixelText,
   drawNineSliceFrame,
   drawPixelScrollbar,
   drawPixelText,
+  fitPixelText,
   measureTextWidth,
   resolveTone,
   wrapPixelText,

@@ -147,6 +147,48 @@ export function drawPixelText(
   ctx.restore();
 }
 
+export function fitPixelText(
+  ctx: CanvasRenderingContext2D | null,
+  rawText: string,
+  maxWidth: number,
+  maxFontPx: number,
+  minFontPx: number,
+  fontFamily: string,
+): { text: string; fontSize: number } {
+  const safeMax = Math.max(16, maxWidth);
+  for (let size = maxFontPx; size >= minFontPx; size -= 1) {
+    if (measureTextWidth(ctx, rawText, size, fontFamily) <= safeMax) {
+      return { text: rawText, fontSize: size };
+    }
+  }
+  const ellipsis = '...';
+  let truncated = rawText;
+  while (
+    truncated.length > 1 &&
+    measureTextWidth(ctx, `${truncated}${ellipsis}`, minFontPx, fontFamily) > safeMax
+  ) {
+    truncated = truncated.slice(0, -1);
+  }
+  const finalText = truncated.length < rawText.length ? `${truncated.trimEnd()}${ellipsis}` : truncated;
+  return { text: finalText, fontSize: minFontPx };
+}
+
+export function drawFittedPixelText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  color: string,
+  maxFontPx: number,
+  minFontPx: number,
+  fontFamily: string,
+  align: CanvasTextAlign = 'left',
+): void {
+  const fitted = fitPixelText(ctx, text, maxWidth, maxFontPx, minFontPx, fontFamily);
+  drawPixelText(ctx, fitted.text, x, y, color, fitted.fontSize, fontFamily, align);
+}
+
 export function drawCRTScanlines(
   ctx: CanvasRenderingContext2D,
   rect: Rect,

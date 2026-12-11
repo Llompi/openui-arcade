@@ -346,8 +346,8 @@ canvas.addEventListener('pointerdown', (ev) => {
 
   try {
     canvas.setPointerCapture(ev.pointerId);
-  } catch {
-    // ignore if unsupported
+  } catch (err) {
+    console.debug('setPointerCapture unsupported:', err);
   }
 });
 
@@ -395,8 +395,8 @@ function endPointer(ev: PointerEvent): void {
     if (canvas.hasPointerCapture(ev.pointerId)) {
       canvas.releasePointerCapture(ev.pointerId);
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    console.debug('releasePointerCapture unsupported:', err);
   }
 }
 

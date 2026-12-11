@@ -8,6 +8,7 @@ import {
 } from '@openuidev/lang-core';
 import {
   drawCRTScanlines,
+  drawFittedPixelText,
   drawNineSliceFrame,
   drawPixelScrollbar,
   drawPixelText,
@@ -392,16 +393,18 @@ export class OpenUICanvasRenderer {
         }
         const badge = asString(props.badge, '');
         if (badge) {
-          const bw = Math.max(52, badge.length * 8 + 14);
+          const bw = Math.min(Math.round(rect.w * 0.42), Math.max(52, badge.length * 8 + 14));
           ctx.fillStyle = this.theme.accent;
           ctx.fillRect(rect.x + rect.w - bw, rect.y, bw, 18);
-          drawPixelText(
+          drawFittedPixelText(
             ctx,
             badge,
             rect.x + rect.w - bw / 2,
-            rect.y + 4,
+            rect.y + 5,
+            bw - 8,
             this.theme.accentText,
             8,
+            6,
             this.theme.fontFamily,
             'center',
           );
@@ -449,13 +452,15 @@ export class OpenUICanvasRenderer {
           ctx.lineWidth = 2;
           ctx.strokeRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2);
         }
-        drawPixelText(
+        drawFittedPixelText(
           ctx,
           label,
           rect.x + rect.w / 2,
           rect.y + 6,
+          Math.max(24, rect.w - 10),
           el.typeName === 'Badge' ? this.theme.accentText : toneColor,
           9,
+          6,
           this.theme.fontFamily,
           'center',
         );
@@ -504,11 +509,12 @@ export class OpenUICanvasRenderer {
           shadow: false,
           borderWidth: 1,
         });
-        drawPixelText(ctx, asString(props.label, ''), rect.x + 8, rect.y + 7, this.theme.textMuted, 8, this.theme.fontFamily);
-        drawPixelText(ctx, asString(props.value, ''), rect.x + 8, rect.y + 22, toneColor, 13, this.theme.fontFamily);
+        const maxInner = Math.max(28, rect.w - 16);
+        drawFittedPixelText(ctx, asString(props.label, ''), rect.x + 8, rect.y + 7, maxInner, this.theme.textMuted, 8, 6, this.theme.fontFamily);
+        drawFittedPixelText(ctx, asString(props.value, ''), rect.x + 8, rect.y + 22, maxInner, toneColor, 12, 7, this.theme.fontFamily);
         const delta = asString(props.delta, '');
         if (delta) {
-          drawPixelText(ctx, delta, rect.x + 8, rect.y + 44, this.theme.text, 8, this.theme.fontFamily);
+          drawFittedPixelText(ctx, delta, rect.x + 8, rect.y + 44, maxInner, this.theme.text, 8, 6, this.theme.fontFamily);
         }
         return;
       }
@@ -618,11 +624,36 @@ export class OpenUICanvasRenderer {
         ctx.strokeStyle = this.theme.borderInner;
         ctx.lineWidth = 1;
         ctx.strokeRect(rect.x, cy, rect.w, 24 + Math.max(1, rows.length) * 22);
-        const colW = cols.length > 0 ? rect.w / cols.length : rect.w;
+        const rightCount = cols.filter((c) => c.align === 'right').length;
+        const leftCount = Math.max(0, cols.length - rightCount);
+        const rightW = rightCount > 0 ? Math.min(Math.round(rect.w * 0.24), 76) : 0;
+        const leftTotal = Math.max(40, rect.w - rightW * rightCount);
+        const leftW = leftCount > 0 ? leftTotal / leftCount : rect.w;
+        const colWidths = cols.map((c) => (c.align === 'right' ? rightW : leftW));
+        const colStarts: number[] = [];
+        let accX = rect.x;
+        for (const cw of colWidths) {
+          colStarts.push(accX);
+          accX += cw;
+        }
+
         for (let c = 0; c < cols.length; c++) {
+          const cw = colWidths[c];
+          const cx = colStarts[c];
           const align = cols[c].align === 'right' ? 'right' : 'left';
-          const tx = align === 'right' ? rect.x + (c + 1) * colW - 8 : rect.x + c * colW + 8;
-          drawPixelText(ctx, asString(cols[c].label), tx, cy + 7, this.theme.accent, 8, this.theme.fontFamily, align);
+          const tx = align === 'right' ? cx + cw - 6 : cx + 6;
+          drawFittedPixelText(
+            ctx,
+            asString(cols[c].label),
+            tx,
+            cy + 7,
+            Math.max(20, cw - 12),
+            this.theme.accent,
+            8,
+            6,
+            this.theme.fontFamily,
+            align,
+          );
         }
         cy += 24;
         for (let r = 0; r < rows.length; r++) {
@@ -631,13 +662,26 @@ export class OpenUICanvasRenderer {
             ctx.fillRect(rect.x + 1, cy, rect.w - 2, 22);
           }
           for (let c = 0; c < cols.length; c++) {
+            const cw = colWidths[c];
+            const cx = colStarts[c];
             const key = asString(cols[c].key);
             const rowObj = rows[r] ?? {};
             const rawCell = rowObj[key] !== undefined ? rowObj[key] : Object.values(rowObj)[c];
             const val = asString(rawCell, '-');
             const align = cols[c].align === 'right' ? 'right' : 'left';
-            const tx = align === 'right' ? rect.x + (c + 1) * colW - 8 : rect.x + c * colW + 8;
-            drawPixelText(ctx, val, tx, cy + 6, this.theme.text, 8, this.theme.fontFamily, align);
+            const tx = align === 'right' ? cx + cw - 6 : cx + 6;
+            drawFittedPixelText(
+              ctx,
+              val,
+              tx,
+              cy + 6,
+              Math.max(20, cw - 12),
+              this.theme.text,
+              8,
+              6,
+              this.theme.fontFamily,
+              align,
+            );
           }
           cy += 22;
         }
@@ -655,23 +699,37 @@ export class OpenUICanvasRenderer {
             : variant === 'danger'
               ? this.theme.danger
               : variant === 'ghost'
-                ? 'transparent'
+                ? this.theme.panelBg
                 : this.theme.panelBgAlt;
-        const fg = variant === 'primary' ? this.theme.accentText : this.theme.text;
+        const fg =
+          variant === 'primary'
+            ? this.theme.accentText
+            : variant === 'ghost'
+              ? active
+                ? this.theme.text
+                : this.theme.textMuted
+              : this.theme.text;
+        const borderColor = active
+          ? this.theme.borderHighlight
+          : variant === 'ghost'
+            ? this.theme.textMuted
+            : this.theme.borderInner;
         drawNineSliceFrame(ctx, rect, this.theme, {
           bg,
-          borderColor: active ? this.theme.borderHighlight : this.theme.borderInner,
+          borderColor,
           highlighted: active,
           shadow: variant !== 'ghost',
           borderWidth: 2,
         });
-        drawPixelText(
+        drawFittedPixelText(
           ctx,
-          active ? `▶ ${label}` : label,
+          active ? `> ${label}` : label,
           rect.x + rect.w / 2,
           rect.y + 10,
+          Math.max(40, rect.w - 16),
           fg,
           9,
+          7,
           this.theme.fontFamily,
           'center',
         );
@@ -886,13 +944,15 @@ export class OpenUICanvasRenderer {
             borderWidth: 1,
           });
           const lbl = asString(items[i]?.label, `Tab ${i + 1}`);
-          drawPixelText(
+          drawFittedPixelText(
             ctx,
             lbl,
             tRect.x + tRect.w / 2,
             tRect.y + 9,
+            Math.max(20, tRect.w - 10),
             isSelected ? this.theme.accentText : this.theme.text,
             9,
+            6,
             this.theme.fontFamily,
             'center',
           );
