@@ -7,9 +7,11 @@ import {
   type StreamParser,
 } from '@openuidev/lang-core';
 import {
+  drawChamberRack,
   drawCoinFlip,
   drawDiceTray,
   drawSkullTrack,
+  drawSlotBoard,
   drawTarotHand,
 } from './fateDraw.ts';
 import {
@@ -34,6 +36,7 @@ import { getTheme } from './themes.ts';
 import type {
   BarChartProps,
   CanvasRendererOptions,
+  ChamberRackProps,
   CoinFlipProps,
   DiceTrayProps,
   GaugeProps,
@@ -44,6 +47,7 @@ import type {
   Rect,
   RendererInputState,
   SkullTrackProps,
+  SlotBoardProps,
   TarotHandProps,
   ThemeId,
   ThemePalette,
@@ -725,7 +729,7 @@ export class OpenUICanvasRenderer {
                 ? this.theme.panelBg
                 : this.theme.panelBgAlt;
         const fg =
-          variant === 'primary'
+          variant === 'primary' || variant === 'danger'
             ? this.theme.accentText
             : variant === 'ghost'
               ? active
@@ -1091,6 +1095,30 @@ export class OpenUICanvasRenderer {
         return;
       }
 
+      case 'SlotBoard': {
+        drawSlotBoard(
+          ctx,
+          rect,
+          props as unknown as SlotBoardProps,
+          this.theme,
+          hitBoxes,
+          this.inputState.hoveredId,
+          this.inputState.focusedId,
+          node.id,
+        );
+        return;
+      }
+
+      case 'ChamberRack': {
+        drawChamberRack(
+          ctx,
+          rect,
+          props as unknown as ChamberRackProps,
+          this.theme,
+        );
+        return;
+      }
+
       default: {
         if (offScreen) return;
         drawNineSliceFrame(ctx, rect, this.theme, { bg: this.theme.panelBgAlt, shadow: false, borderWidth: 1 });
@@ -1351,7 +1379,9 @@ export class OpenUICanvasRenderer {
       case 'tarot':
       case 'dice':
       case 'coin':
-      case 'skull': {
+      case 'skull':
+      case 'slot':
+      case 'chamber': {
         this.options.onAudioEvent?.(hit.kind === 'dice' && hit.meta?.role === 'die' ? 'click' : 'confirm');
         this.emitAction(hit.label, hit.action);
         return;

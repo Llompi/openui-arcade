@@ -55,6 +55,19 @@ const DiceItemSchema = z.object({
   value: z.number(),
   locked: z.boolean().optional(),
   cursed: z.boolean().optional(),
+  used: z.boolean().optional(),
+});
+
+const SlotItemSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  rule: z.string(),
+  formula: z.string(),
+  used: z.boolean().optional(),
+  locked: z.boolean().optional(),
+  highlighted: z.boolean().optional(),
+  tone: ToneEnum.optional(),
+  action: action().optional(),
 });
 
 const CoinItemSchema = z.object({
@@ -369,15 +382,41 @@ export const TarotHand = defineComponent({
 
 export const DiceTray = defineComponent({
   name: 'DiceTray',
-  description: 'Interactive pixel dice tray with variable dice counts/sides (d6/d8/d10/d20), tap-to-lock, and roll trigger',
+  description: 'Interactive pixel dice tray with variable dice counts/sides (d6/d8/d10/d20), tap-to-select/lock, and roll trigger',
   props: z.object({
     dice: z.array(DiceItemSchema),
     target: z.number().optional(),
     label: z.string().optional(),
     rollAction: action().optional(),
     hint: z.string().optional(),
+    selectedIndex: z.number().optional(),
   }),
   component: 'DiceTray',
+});
+
+export const SlotBoard = defineComponent({
+  name: 'SlotBoard',
+  description: '2x2 interactive tactical equipment/spell slot board where rolled dice are socketed into constrained rules',
+  props: z.object({
+    slots: z.array(SlotItemSchema),
+    title: z.string().optional(),
+    selectedDieLabel: z.string().optional(),
+  }),
+  component: 'SlotBoard',
+});
+
+export const ChamberRack = defineComponent({
+  name: 'ChamberRack',
+  description: 'Visual pixel chamber rack showing remaining Live crimson vs Blank gold shells, optional peek state, and threat damage',
+  props: z.object({
+    liveCount: z.number(),
+    blankCount: z.number(),
+    nextPeek: z.enum(['live', 'blank']).nullable().optional(),
+    threatDmg: z.number().optional(),
+    title: z.string().optional(),
+    subtitle: z.string().optional(),
+  }),
+  component: 'ChamberRack',
 });
 
 export const CoinFlip = defineComponent({
@@ -441,6 +480,8 @@ export const arcadeLibrary = createLibrary({
     DiceTray,
     CoinFlip,
     SkullTrack,
+    SlotBoard,
+    ChamberRack,
   ],
   actions: [GameAction],
   componentGroups: [
@@ -454,7 +495,7 @@ export const arcadeLibrary = createLibrary({
     },
     {
       name: 'Fate & Chance Mechanics',
-      components: ['TarotHand', 'DiceTray', 'CoinFlip', 'SkullTrack'],
+      components: ['TarotHand', 'DiceTray', 'CoinFlip', 'SkullTrack', 'SlotBoard', 'ChamberRack'],
     },
     {
       name: 'Data Visualization',

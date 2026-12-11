@@ -187,9 +187,9 @@ describe('P0/P1 visual invariants on iPhone 390px viewport', () => {
     const starText = texts.find((t) => t.text.includes('★'));
     expect(starText).toBeUndefined();
 
-    // Find the toast background rect (bordered with theme.success)
+    // Find the bottom-anchored toast background rect so it never covers CardHeader at top
     const toastBg = rects.find(
-      (r) => r.fillStyle === THEMES.rpg16.panelBg && r.w >= 280 && r.y <= 20,
+      (r) => r.fillStyle === THEMES.rpg16.panelBg && r.w >= 280 && r.y >= 480 && r.y + r.h <= 635,
     );
     expect(toastBg).toBeDefined();
 

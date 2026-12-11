@@ -482,8 +482,18 @@ select {
     padding: 6px 10px;
     gap: 6px;
   }
+  .brand {
+    width: 100%;
+  }
+  .brand-text {
+    flex: 1;
+    min-width: 0;
+  }
   .brand-text span {
     display: none;
+  }
+  .mode-pill {
+    margin-left: auto;
   }
   .encounter-nav,
   .controls {

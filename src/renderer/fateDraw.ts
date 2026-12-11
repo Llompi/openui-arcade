@@ -5,11 +5,14 @@ import {
   wrapPixelText,
 } from './pixelDraw.ts';
 import type {
+  ChamberRackProps,
   CoinFlipProps,
   DiceTrayProps,
   HitBox,
   Rect,
   SkullTrackProps,
+  SlotBoardProps,
+  SlotItemSpec,
   TarotCardSpec,
   TarotHandProps,
   ThemePalette,
@@ -142,7 +145,7 @@ function sanitizeCards(raw: unknown): TarotCardSpec[] {
     .slice(0, 3);
 }
 
-function sanitizeDice(raw: unknown): Array<{ sides: number; value: number; locked: boolean; cursed: boolean }> {
+function sanitizeDice(raw: unknown): Array<{ sides: number; value: number; locked: boolean; cursed: boolean; used: boolean }> {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === 'object'))
@@ -151,7 +154,13 @@ function sanitizeDice(raw: unknown): Array<{ sides: number; value: number; locke
       value: typeof d.value === 'number' && Number.isFinite(d.value) ? d.value : 1,
       locked: Boolean(d.locked),
       cursed: Boolean(d.cursed),
+      used: Boolean(d.used),
     }));
+}
+
+function sanitizeSlots(raw: unknown): SlotItemSpec[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((s): s is SlotItemSpec => Boolean(s && typeof s === 'object')).slice(0, 6);
 }
 
 function sanitizeCoins(raw: unknown): Array<{ face: 'heads' | 'tails' | 'edge'; label?: string }> {
@@ -178,7 +187,20 @@ export function measureTarotHandHeight(
   if (cards.length === 0) return 60;
   const titleH = props.title ? 20 : 0;
   const gap = 6;
-  const cols = availWidth < 250 ? 1 : cards.length;
+  const stackedMobile = availWidth < 360 && cards.length >= 3;
+  const cols = availWidth < 250 || stackedMobile ? 1 : cards.length;
+  if (cols === 1) {
+    const innerTextW = Math.max(80, availWidth - 58);
+    let totalH = titleH;
+    for (let i = 0; i < cards.length; i++) {
+      const c = cards[i];
+      const effLines = wrapPixelText(ctx, c.effect || '', innerTextW, 7, theme.fontFamily).slice(0, 2);
+      const curseLines = c.curse ? wrapPixelText(ctx, c.curse, innerTextW, 7, theme.fontFamily).slice(0, 1) : [];
+      const rowH = Math.max(66, 30 + effLines.length * 11 + curseLines.length * 11 + 8);
+      totalH += rowH + (i < cards.length - 1 ? gap : 0);
+    }
+    return totalH + 4;
+  }
   const cardW = Math.max(78, Math.floor((availWidth - gap * (cols - 1)) / cols));
   const innerTextW = Math.max(54, cardW - 12);
 
@@ -222,7 +244,77 @@ export function drawTarotHand(
   if (cards.length === 0) return;
 
   const gap = 6;
-  const cols = rect.w < 250 ? 1 : cards.length;
+  const stackedMobile = rect.w < 360 && cards.length >= 3;
+  const cols = rect.w < 250 || stackedMobile ? 1 : cards.length;
+  if (cols === 1) {
+    const innerTextW = Math.max(80, rect.w - 58);
+    let rowY = cy;
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      const effLines = wrapPixelText(ctx, card.effect || '', innerTextW, 7, theme.fontFamily).slice(0, 2);
+      const curseLines = card.curse ? wrapPixelText(ctx, card.curse, innerTextW, 7, theme.fontFamily).slice(0, 1) : [];
+      const rowH = Math.max(66, 30 + effLines.length * 11 + curseLines.length * 11 + 8);
+      const cardRect: Rect = { x: rect.x, y: rowY, w: rect.w, h: rowH };
+      const boxId = `tarot:${nodeId}:${card.id || i}`;
+      const isSelected = Boolean(props.selectedId && props.selectedId === card.id);
+      const active = hoveredId === boxId || focusedId === boxId || isSelected;
+      const toneColor = card.reversed ? theme.danger : resolveTone(theme, card.tone ?? 'accent');
+
+      drawNineSliceFrame(ctx, cardRect, theme, {
+        bg: card.reversed ? '#1d1024' : theme.panelBgAlt,
+        borderColor: active ? theme.borderHighlight : toneColor,
+        highlighted: active,
+        shadow: true,
+        borderWidth: 2,
+      });
+      drawTarotEmblem(ctx, card, Math.round(rect.x + 24), Math.round(rowY + rowH / 2), toneColor, Boolean(card.reversed));
+      drawFittedPixelText(
+        ctx,
+        `${card.numeral || 'I'} • ${card.name || 'ARCANA'}`,
+        rect.x + 48,
+        rowY + 8,
+        Math.max(60, innerTextW - (card.reversed ? 36 : 0)),
+        theme.text,
+        8,
+        6,
+        theme.fontFamily,
+      );
+      if (card.reversed) {
+        drawFittedPixelText(
+          ctx,
+          'REV',
+          rect.x + rect.w - 8,
+          rowY + 8,
+          32,
+          theme.danger,
+          7,
+          6,
+          theme.fontFamily,
+          'right',
+        );
+      }
+      let ty = rowY + 24;
+      for (const line of effLines) {
+        drawFittedPixelText(ctx, line, rect.x + 48, ty, innerTextW, theme.success, 7, 6, theme.fontFamily);
+        ty += 11;
+      }
+      for (const line of curseLines) {
+        drawFittedPixelText(ctx, line, rect.x + 48, ty, innerTextW, theme.danger, 7, 6, theme.fontFamily);
+        ty += 11;
+      }
+      hitBoxes.push({
+        id: boxId,
+        kind: 'tarot',
+        rect: cardRect,
+        label: card.name || `Card ${i + 1}`,
+        action: card.action,
+        meta: { cardId: card.id, reversed: Boolean(card.reversed) },
+      });
+      rowY += rowH + gap;
+    }
+    return;
+  }
+
   const cardW = Math.max(78, Math.floor((rect.w - gap * (cols - 1)) / cols));
   const innerTextW = Math.max(54, cardW - 12);
   const rows = Math.ceil(cards.length / cols);
@@ -362,7 +454,7 @@ export function drawDiceTray(
   const sum = dice.reduce((acc, d) => acc + (Number.isFinite(d.value) ? d.value : 0), 0);
   const innerX = rect.x + 10;
   const innerW = Math.max(60, rect.w - 20);
-  const hasTarget = typeof props.target === 'number' && Number.isFinite(props.target);
+  const hasTarget = typeof props.target === 'number' && Number.isFinite(props.target) && props.target > 0;
   const sumLabel = hasTarget ? `SUM ${sum} / ${props.target}+` : `SUM ${sum}`;
   const sumW = Math.min(Math.round(innerW * 0.48), 130);
   const labelW = Math.max(50, innerW - sumW - 8);
@@ -397,6 +489,9 @@ export function drawDiceTray(
   const perRow = Math.max(1, Math.floor((innerW + gap) / (dieSize + gap)));
   let cy = rect.y + 30;
 
+  const selectMode = typeof props.selectedIndex === 'number' && Number.isFinite(props.selectedIndex);
+  const selectedIndex = selectMode ? Math.round(props.selectedIndex as number) : -1;
+
   for (let i = 0; i < dice.length; i++) {
     const die = dice[i];
     const row = Math.floor(i / perRow);
@@ -405,28 +500,36 @@ export function drawDiceTray(
     const dy = cy + row * (dieSize + 12);
     const dieRect: Rect = { x: dx, y: dy, w: dieSize, h: dieSize };
     const boxId = `dice:${nodeId}:die:${i}`;
-    const active = hoveredId === boxId || focusedId === boxId;
+    const isSel = selectMode && selectedIndex === i && !die.used;
+    const active = !die.used && (hoveredId === boxId || focusedId === boxId || isSel);
 
-    const border = die.locked
-      ? theme.accent
-      : die.cursed
-        ? theme.danger
-        : active
-          ? theme.borderHighlight
-          : theme.info;
+    const border = die.used
+      ? theme.borderOuter
+      : isSel
+        ? theme.borderHighlight
+        : die.locked
+          ? theme.accent
+          : die.cursed
+            ? theme.danger
+            : active
+              ? theme.borderHighlight
+              : theme.info;
+    ctx.save();
+    if (die.used) ctx.globalAlpha = 0.58;
     drawNineSliceFrame(ctx, dieRect, theme, {
-      bg: die.cursed ? '#220b1e' : die.locked ? '#241e09' : theme.panelBg,
+      bg: die.cursed ? '#220b1e' : die.locked || isSel ? '#241e09' : theme.panelBg,
       borderColor: border,
-      highlighted: active || Boolean(die.locked),
+      highlighted: active || Boolean(die.locked) || isSel,
       shadow: false,
       borderWidth: 2,
     });
 
     const sides = Math.max(2, Math.round(die.sides || 6));
     const val = Math.max(1, Math.round(die.value || 1));
+    const faceColor = die.cursed ? (die.used ? '#ff8fa3' : theme.danger) : theme.text;
     if (sides === 6 && val >= 1 && val <= 6) {
       const pips = PIPS_D6[val] ?? PIPS_D6[1];
-      ctx.fillStyle = die.cursed ? theme.danger : theme.text;
+      ctx.fillStyle = faceColor;
       for (const [px, py] of pips) {
         ctx.fillRect(Math.round(dx + px * dieSize) - 2, Math.round(dy + py * dieSize) - 2, 4, 4);
       }
@@ -437,7 +540,7 @@ export function drawDiceTray(
         dx + dieSize / 2,
         dy + 11,
         dieSize - 10,
-        die.cursed ? theme.danger : theme.text,
+        faceColor,
         11,
         7,
         theme.fontFamily,
@@ -445,35 +548,36 @@ export function drawDiceTray(
       );
     }
 
-    const tag = die.locked ? 'LOCK' : die.cursed ? `!d${sides}` : `d${sides}`;
+    const tag = die.used ? 'USED' : isSel ? 'SEL' : die.locked ? 'LOCK' : die.cursed ? `!d${sides}` : `d${sides}`;
     drawFittedPixelText(
       ctx,
       tag,
       dx + dieSize / 2,
       dy + dieSize + 2,
       dieSize + 4,
-      die.locked ? theme.accent : die.cursed ? theme.danger : theme.textMuted,
+      die.used ? theme.textMuted : isSel || die.locked ? theme.accent : die.cursed ? theme.danger : theme.textMuted,
       6,
       6,
       theme.fontFamily,
       'center',
     );
+    ctx.restore();
 
-    hitBoxes.push({
-      id: boxId,
-      kind: 'dice',
-      rect: dieRect,
-      label: `Toggle Lock Die ${i + 1}`,
-      action: {
-        type: 'GameAction',
-        params: {
-          verb: 'dice_toggle_lock',
-          target: String(i),
-          payload: String(Boolean(die.locked)),
+    if (!die.used) {
+      hitBoxes.push({
+        id: boxId,
+        kind: 'dice',
+        rect: dieRect,
+        label: selectMode ? `Select Die ${i + 1}` : `Toggle Lock Die ${i + 1}`,
+        action: {
+          type: 'GameAction',
+          params: selectMode
+            ? { verb: 'dice_select', target: String(i), payload: String(val) }
+            : { verb: 'dice_toggle_lock', target: String(i), payload: String(Boolean(die.locked)) },
         },
-      },
-      meta: { role: 'die', index: i, locked: Boolean(die.locked) },
-    });
+        meta: { role: 'die', index: i, locked: Boolean(die.locked) },
+      });
+    }
   }
 
   const rows = Math.max(1, Math.ceil(Math.max(1, dice.length) / perRow));
@@ -804,7 +908,7 @@ export function drawSkullTrack(
         btnRect.x + btnRect.w / 2,
         btnRect.y + 9,
         btnRect.w - 12,
-        theme.text,
+        theme.accentText,
         8,
         6,
         theme.fontFamily,
@@ -853,5 +957,262 @@ export function drawSkullTrack(
         meta: { role: 'cashout' },
       });
     }
+  }
+}
+
+export function measureSlotBoardHeight(
+  _ctx: CanvasRenderingContext2D | null,
+  props: SlotBoardProps,
+  availWidth: number,
+): number {
+  const slots = sanitizeSlots(props.slots);
+  if (slots.length === 0) return 54;
+  const cols = availWidth < 220 ? 1 : 2;
+  const rows = Math.ceil(slots.length / cols);
+  const titleH = props.title || props.selectedDieLabel ? 22 : 0;
+  return titleH + rows * 58 + Math.max(0, rows - 1) * 8 + 10;
+}
+
+export function drawSlotBoard(
+  ctx: CanvasRenderingContext2D,
+  rect: Rect,
+  props: SlotBoardProps,
+  theme: ThemePalette,
+  hitBoxes: HitBox[],
+  hoveredId: string | null,
+  focusedId: string | null,
+  nodeId: string,
+): void {
+  const slots = sanitizeSlots(props.slots);
+  let cy = rect.y;
+  if (props.title || props.selectedDieLabel) {
+    const rightW = props.selectedDieLabel ? Math.min(130, Math.round(rect.w * 0.48)) : 0;
+    const leftW = Math.max(60, rect.w - rightW - 8);
+    if (props.title) {
+      drawFittedPixelText(ctx, props.title, rect.x, cy + 2, leftW, theme.accent, 8, 6, theme.fontFamily);
+    }
+    if (props.selectedDieLabel) {
+      drawFittedPixelText(
+        ctx,
+        props.selectedDieLabel,
+        rect.x + rect.w,
+        cy + 2,
+        rightW,
+        theme.info,
+        7,
+        6,
+        theme.fontFamily,
+        'right',
+      );
+    }
+    cy += 22;
+  }
+
+  if (slots.length === 0) return;
+  const gap = 8;
+  const cols = rect.w < 220 ? 1 : 2;
+  const slotW = Math.floor((rect.w - gap * (cols - 1)) / cols);
+  const slotH = 58;
+
+  for (let i = 0; i < slots.length; i++) {
+    const slot = slots[i];
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    const sx = rect.x + col * (slotW + gap);
+    const sy = cy + row * (slotH + gap);
+    const sRect: Rect = { x: sx, y: sy, w: slotW, h: slotH };
+    const boxId = `slot:${nodeId}:${slot.id || i}`;
+    const blocked = Boolean(slot.used || slot.locked);
+    const active = !blocked && (hoveredId === boxId || focusedId === boxId);
+    const toneColor = blocked
+      ? theme.borderOuter
+      : slot.highlighted
+        ? theme.borderHighlight
+        : resolveTone(theme, slot.tone ?? 'info');
+
+    ctx.save();
+    if (blocked) ctx.globalAlpha = 0.62;
+    drawNineSliceFrame(ctx, sRect, theme, {
+      bg: slot.highlighted && !blocked ? '#202642' : theme.panelBgAlt,
+      borderColor: toneColor,
+      highlighted: active || Boolean(slot.highlighted && !blocked),
+      shadow: !blocked,
+      borderWidth: 2,
+    });
+
+    const innerW = Math.max(40, slotW - 16);
+    const ruleW = Math.min(54, Math.floor(innerW * 0.42));
+    drawFittedPixelText(
+      ctx,
+      slot.name || 'SLOT',
+      sx + 8,
+      sy + 8,
+      Math.max(32, innerW - ruleW - 4),
+      blocked ? theme.textMuted : theme.text,
+      8,
+      6,
+      theme.fontFamily,
+    );
+    drawFittedPixelText(
+      ctx,
+      slot.rule || 'ANY',
+      sx + slotW - 8,
+      sy + 8,
+      ruleW,
+      slot.highlighted && !blocked ? theme.accent : theme.info,
+      7,
+      6,
+      theme.fontFamily,
+      'right',
+    );
+    drawFittedPixelText(
+      ctx,
+      slot.formula || '',
+      sx + 8,
+      sy + 26,
+      innerW,
+      slot.highlighted && !blocked ? theme.success : theme.textMuted,
+      7,
+      6,
+      theme.fontFamily,
+    );
+    const statusText = slot.used ? 'USED' : slot.locked ? 'LOCKED' : slot.highlighted ? 'TAP TO SOCKET' : 'NEEDS MATCH';
+    drawFittedPixelText(
+      ctx,
+      statusText,
+      sx + 8,
+      sy + 41,
+      innerW,
+      slot.highlighted && !blocked ? theme.accent : theme.textMuted,
+      6,
+      6,
+      theme.fontFamily,
+    );
+    ctx.restore();
+
+    if (!blocked && slot.action) {
+      hitBoxes.push({
+        id: boxId,
+        kind: 'slot',
+        rect: sRect,
+        label: slot.name || `Slot ${i + 1}`,
+        action: slot.action,
+        meta: { slotId: slot.id },
+      });
+    }
+  }
+}
+
+export function measureChamberRackHeight(props: ChamberRackProps): number {
+  return props.subtitle ? 74 : 58;
+}
+
+export function drawChamberRack(
+  ctx: CanvasRenderingContext2D,
+  rect: Rect,
+  props: ChamberRackProps,
+  theme: ThemePalette,
+): void {
+  drawNineSliceFrame(ctx, rect, theme, {
+    bg: '#130e1c',
+    borderColor: theme.danger,
+    shadow: false,
+    borderWidth: 2,
+  });
+
+  const liveCount = Math.max(0, Math.round(props.liveCount || 0));
+  const blankCount = Math.max(0, Math.round(props.blankCount || 0));
+  const innerX = rect.x + 10;
+  const innerW = Math.max(60, rect.w - 20);
+  const threatW = typeof props.threatDmg === 'number' ? Math.min(115, Math.round(innerW * 0.44)) : 0;
+
+  drawFittedPixelText(
+    ctx,
+    props.title || 'CHAMBER RACK',
+    innerX,
+    rect.y + 8,
+    Math.max(50, innerW - threatW - 6),
+    theme.warning,
+    8,
+    6,
+    theme.fontFamily,
+  );
+  if (typeof props.threatDmg === 'number') {
+    drawFittedPixelText(
+      ctx,
+      `LIVE HIT ${props.threatDmg}`,
+      rect.x + rect.w - 10,
+      rect.y + 8,
+      threatW,
+      theme.danger,
+      7,
+      6,
+      theme.fontFamily,
+      'right',
+    );
+  }
+
+  // Shell count strip (unpeeked shells render neutrally so unknown cylinder order stays honest)
+  const total = Math.max(1, Math.min(8, liveCount + blankCount));
+  const shellW = 14;
+  const shellH = 18;
+  const gap = 6;
+  let sx = innerX;
+  const sy = rect.y + 26;
+  for (let i = 0; i < total; i++) {
+    const isFirstPeeked = i === 0 && (props.nextPeek === 'live' || props.nextPeek === 'blank');
+    const fillOuter = isFirstPeeked
+      ? props.nextPeek === 'live'
+        ? theme.danger
+        : theme.accent
+      : theme.textMuted;
+    const fillInner = isFirstPeeked
+      ? props.nextPeek === 'live'
+        ? '#5e0a18'
+        : '#3a2d08'
+      : theme.panelBgAlt;
+    ctx.fillStyle = theme.borderOuter;
+    ctx.fillRect(sx, sy, shellW, shellH);
+    ctx.fillStyle = fillOuter;
+    ctx.fillRect(sx + 2, sy + 2, shellW - 4, shellH - 4);
+    ctx.fillStyle = fillInner;
+    ctx.fillRect(sx + 4, sy + 5, shellW - 8, shellH - 9);
+    if (!isFirstPeeked) {
+      ctx.fillStyle = theme.text;
+      ctx.fillRect(sx + 6, sy + 7, 2, 4);
+    }
+    sx += shellW + gap;
+  }
+
+  const summary = props.nextPeek
+    ? `PEEK: ${props.nextPeek.toUpperCase()} NEXT!`
+    : `${liveCount} LIVE • ${blankCount} BLANK`;
+  const textX = Math.min(rect.x + rect.w - 10, sx + 4);
+  const availSummaryW = Math.max(40, rect.x + rect.w - 10 - textX);
+  drawFittedPixelText(
+    ctx,
+    summary,
+    rect.x + rect.w - 10,
+    sy + 5,
+    availSummaryW,
+    props.nextPeek === 'live' ? theme.danger : props.nextPeek === 'blank' ? theme.success : theme.text,
+    7,
+    6,
+    theme.fontFamily,
+    'right',
+  );
+
+  if (props.subtitle) {
+    drawFittedPixelText(
+      ctx,
+      props.subtitle,
+      innerX,
+      rect.y + 52,
+      innerW,
+      theme.textMuted,
+      7,
+      6,
+      theme.fontFamily,
+    );
   }
 }

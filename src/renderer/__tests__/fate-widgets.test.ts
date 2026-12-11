@@ -169,4 +169,43 @@ describe('Fate & Chance native OpenUI widgets (TarotHand, DiceTray, CoinFlip, Sk
       errSpy.mockRestore();
     }
   });
+
+  it('parses SlotBoard, ChamberRack, 3-card vertical TarotHand, and dice_select within 340px width', () => {
+    const actions: ActionEvent[] = [];
+    const errors: OpenUIError[] = [];
+    const renderer = new OpenUICanvasRenderer({
+      onError: (errs) => errors.push(...errs),
+      onAction: (ev) => actions.push(ev),
+    });
+
+    const sample = [
+      'root = Stack([rack, slots, dice, tarot3], 8)',
+      'rack = ChamberRack(2, 1, "live", 11, "ENEMY CHAMBER", "Eject live shells with Jam [>=5]")',
+      'slots = SlotBoard([{id: "fire", name: "FIREBRAND", rule: "[EVEN]", formula: "2x+4 DMG", highlighted: true, tone: "warning", action: @GameAction("slot_use", "fire", "0")}, {id: "buckler", name: "BUCKLER", rule: "[<=3]", formula: "2x+5 SHD", used: true, tone: "info"}, {id: "coin", name: "COIN AMP", rule: "[ANY]", formula: "2x NEXT DIE", highlighted: true, tone: "accent", action: @GameAction("slot_use", "coin", "0")}, {id: "jam", name: "JAM SHELL", rule: "[>=5]", formula: "EJECT LIVE", locked: false, tone: "danger"}], "EQUIPMENT SLOTS", "DIE: d6=4")',
+      'dice = DiceTray([{sides: 6, value: 4, used: false}, {sides: 6, value: 2, used: false}, {sides: 10, value: 9, used: true, cursed: true}], 10, "ROLLED POOL", null, "Tap a die to select", 0)',
+      'tarot3 = TarotHand([{id: "c1", numeral: "I", name: "SOLAR EMBER", effect: "Peek shells +2 Fire DMG", tone: "warning", action: @GameAction("opener_pick", "solar_ember", "upright")}, {id: "c2", numeral: "II", name: "IRON BUCKLER", effect: "Buckler [<=4] +8 Max HP", tone: "info", action: @GameAction("opener_pick", "iron_buckler", "upright")}, {id: "c3", numeral: "III", name: "LOADED PIP", effect: "First die +2 every turn", curse: "Fragile Shield", reversed: true, tone: "danger", action: @GameAction("opener_pick", "loaded_pip", "reversed")}], "CHOOSE OPENING PACT")',
+    ].join('\n');
+
+    const res = renderer.setSource(sample, true);
+    expect(errors).toEqual([]);
+    expect(res.root).not.toBeNull();
+
+    const viewport = { x: 8, y: 10, w: 340, h: 1200 };
+    const { ctx, texts } = createInspectingCtx();
+    renderer.render(ctx, viewport, 1000);
+
+    assertAllTextInsideViewport(texts, viewport.x, viewport.w);
+
+    const boxes = renderer.getHitBoxes();
+    const slotBox = boxes.find((b) => b.kind === 'slot');
+    const dieBox = boxes.find((b) => b.kind === 'dice' && b.meta?.role === 'die' && b.meta?.index === 1);
+    expect(slotBox).toBeDefined();
+    expect(dieBox).toBeDefined();
+
+    renderer.handlePointerDown(slotBox!.rect.x + 8, slotBox!.rect.y + 8);
+    renderer.handlePointerDown(dieBox!.rect.x + 8, dieBox!.rect.y + 8);
+    const verbs = actions.map((a) => a.params?.verb);
+    expect(verbs).toContain('slot_use');
+    expect(verbs).toContain('dice_select');
+  });
 });

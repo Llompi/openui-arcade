@@ -15,6 +15,7 @@ const canvas = document.getElementById('arcade-canvas') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 
 const encounterNav = document.getElementById('encounter-nav') as HTMLElement;
+const newRunBtn = document.getElementById('new-run-btn') as HTMLButtonElement;
 const themeSelect = document.getElementById('theme-select') as HTMLSelectElement;
 const crtToggle = document.getElementById('crt-toggle') as HTMLButtonElement;
 const audioToggle = document.getElementById('audio-toggle') as HTMLButtonElement;
@@ -193,7 +194,7 @@ updateTouchControlsVisibility('explore');
 
 if (isTouchDevice) {
   stageHintEl.textContent =
-    'Drag joystick or tap floor to move • Tap NPC/Chest/Skull • Swipe to scroll UI';
+    'Tap cards, dice, and slots to play • Swipe to scroll UI';
 }
 
 if (isNarrowMobile) {
@@ -237,8 +238,14 @@ playgroundInstantBtn.addEventListener('click', () => {
 
 encounterNav.addEventListener('click', (e) => {
   arcadeAudio.unlock();
-  const target = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-encounter]');
-  if (!target?.dataset.encounter) return;
+  const target = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+  if (!target) return;
+  if (target === newRunBtn) {
+    void engine.enterEncounter('run', 'new_run', 'reset');
+    if (!isTouchDevice) canvas.focus();
+    return;
+  }
+  if (!target.dataset.encounter) return;
   const enc = target.dataset.encounter as EncounterId;
   if (enc === engine.getActiveEncounter()) return;
   void engine.enterEncounter(enc);
@@ -497,6 +504,7 @@ window.addEventListener('keyup', (ev) => {
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
 void engine.checkServerStatus();
+void engine.enterEncounter('run');
 window.setInterval(() => void engine.checkServerStatus(), 8000);
 
 function frame(nowMs: number): void {

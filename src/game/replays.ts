@@ -337,14 +337,16 @@ const ARCADE_SHOP_CONTROLS = [
 
 const FATE_DECK_SHOWCASE = [
   'root = Stack([heroCard, fateRow], 10)',
-  'heroCard = Card([tarot, dice, coins, skulls], hdr)',
-  'hdr = CardHeader("FATE & CHANCE DECK", "Adaptive Dungeon Mechanics", "TIER 2")',
+  'heroCard = Card([rack, slots, tarot, dice, coins, skulls], hdr)',
+  'hdr = CardHeader("SILICON GAMBIT DECK", "All 6 Native Fate & Gambit Widgets", "DECK")',
+  'rack = ChamberRack(2, 1, "live", 14, "ENEMY CHAMBER", "Jam [>=5] ejects a Live shell before firing")',
+  'slots = SlotBoard([{id: "fire", name: "FIREBRAND", rule: "[EVEN]", formula: "2x+4 DMG", highlighted: true, tone: "warning", action: @GameAction("slot_use", "fire", "0")}, {id: "buckler", name: "BUCKLER", rule: "[<=3]", formula: "x+4 SHIELD", tone: "info", action: @GameAction("slot_use", "buckler", "0")}, {id: "coin", name: "COIN AMP", rule: "[ANY]", formula: "2x NEXT DIE", highlighted: true, tone: "accent", action: @GameAction("slot_use", "coin", "0")}, {id: "jam", name: "JAM SHELL", rule: "[>=5]", formula: "EJECT LIVE", locked: false, tone: "danger", action: @GameAction("slot_use", "jam", "0")}], "EQUIPMENT SLOTS", "SELECTED: d8=4")',
   'tarot = TarotHand([{id: "sun", numeral: "XIX", name: "THE SUN", effect: "+40% Fire DMG & +100g", tone: "warning", reversed: false, action: @GameAction("tarot_pick", "sun", "upright")}, {id: "death", numeral: "XIII", name: "DEATH", effect: "+2 Skulls & +220g", curse: "-16 HP Blood Toll", tone: "danger", reversed: true, action: @GameAction("tarot_pick", "death", "reversed")}], "ARCANA SPREAD")',
-  'dice = DiceTray([{sides: 8, value: 7, locked: true}, {sides: 8, value: 5, locked: false}, {sides: 20, value: 18, locked: false, cursed: true}], 18, "CURSED DICE POOL", @GameAction("dice_roll", "dragon", "void"), "Tap dice to lock; roll 18+ to shatter shield")',
+  'dice = DiceTray([{sides: 8, value: 4, used: false}, {sides: 8, value: 5, used: false}, {sides: 10, value: 9, used: true, cursed: true}], null, "ROLLED DICE POOL", null, "Tap an unused die to switch selection", 0)',
   'coins = CoinFlip([{face: "heads", label: "CROWN"}, {face: "edge", label: "GLITCH!"}], "BLACK MARKET WAGER", "+110g Edge Miracle", "-15g Tails", 2, @GameAction("coin_flip", "merchant", "wager"))',
-  'skulls = SkullTrack(2, 5, "SKULL CHECKPOINT 2/5", "Reversed Arcana & +1 Extra Die active", @GameAction("skull_push", "skull", "push"), @GameAction("skull_cashout", "skull", "cashout"))',
+  'skulls = SkullTrack(2, 5, "SKULL CHECKPOINT 2/5", "Reversed Arcana & Cursed d10 active", @GameAction("skull_push", "skull", "push"), @GameAction("skull_cashout", "skull", "cashout"))',
   'fateRow = Buttons([leaveBtn], "row")',
-  'leaveBtn = Button("BACK TO DUNGEON", @GameAction("leave", "playground", "none"), "ghost")',
+  'leaveBtn = Button("BACK TO RUN", @GameAction("leave", "playground", "none"), "secondary")',
 ].join('\n');
 
 export const PLAYGROUND_PRESETS: Array<{ id: string; name: string; description: string; openui: string }> = [

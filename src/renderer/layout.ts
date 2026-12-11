@@ -1,17 +1,21 @@
 import { isElementNode, type ElementNode } from '@openuidev/lang-core';
 import {
+  measureChamberRackHeight,
   measureCoinFlipHeight,
   measureDiceTrayHeight,
   measureSkullTrackHeight,
+  measureSlotBoardHeight,
   measureTarotHandHeight,
 } from './fateDraw.ts';
 import { measureTextWidth, wrapPixelText } from './pixelDraw.ts';
 import type {
+  ChamberRackProps,
   CoinFlipProps,
   DiceTrayProps,
   Rect,
   RendererInputState,
   SkullTrackProps,
+  SlotBoardProps,
   TarotHandProps,
   ThemePalette,
 } from './types.ts';
@@ -121,6 +125,8 @@ export function layoutElement(
           'DiceTray',
           'CoinFlip',
           'SkullTrack',
+          'SlotBoard',
+          'ChamberRack',
         ].includes(it.typeName),
       );
       const cols = w < 380 ? (hasWideChild ? 1 : Math.min(items.length, 2)) : Math.min(items.length, 4);
@@ -416,6 +422,16 @@ export function layoutElement(
 
     case 'SkullTrack': {
       const h = measureSkullTrackHeight(lc.ctx, props as unknown as SkullTrackProps, w, lc.theme);
+      return { id, element: el, rect: { x, y, w, h }, children: [] };
+    }
+
+    case 'SlotBoard': {
+      const h = measureSlotBoardHeight(lc.ctx, props as unknown as SlotBoardProps, w);
+      return { id, element: el, rect: { x, y, w, h }, children: [] };
+    }
+
+    case 'ChamberRack': {
+      const h = measureChamberRackHeight(props as unknown as ChamberRackProps);
       return { id, element: el, rect: { x, y, w, h }, children: [] };
     }
 

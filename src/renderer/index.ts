@@ -9,13 +9,17 @@ export {
   resolveToneColor,
 } from './charts.ts';
 export {
+  drawChamberRack,
   drawCoinFlip,
   drawDiceTray,
   drawSkullTrack,
+  drawSlotBoard,
   drawTarotHand,
+  measureChamberRackHeight,
   measureCoinFlipHeight,
   measureDiceTrayHeight,
   measureSkullTrackHeight,
+  measureSlotBoardHeight,
   measureTarotHandHeight,
 } from './fateDraw.ts';
 export { layoutElement, layoutTree, type LayoutNode, type LayoutResult } from './layout.ts';
@@ -33,11 +37,13 @@ export {
 export {
   arcadeJSONSchema,
   arcadeLibrary,
+  ChamberRack,
   CoinFlip,
   DiceTray,
   GameAction,
   generateArcadeSystemPrompt,
   SkullTrack,
+  SlotBoard,
   TarotHand,
 } from './spec.ts';
 export { getTheme, THEMES } from './themes.ts';

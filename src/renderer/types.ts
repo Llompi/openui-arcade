@@ -45,7 +45,9 @@ export interface HitBox {
     | 'tarot'
     | 'dice'
     | 'coin'
-    | 'skull';
+    | 'skull'
+    | 'slot'
+    | 'chamber';
   rect: Rect;
   label: string;
   action?: unknown;
@@ -75,6 +77,7 @@ export interface DiceSpec {
   value: number;
   locked?: boolean;
   cursed?: boolean;
+  used?: boolean;
 }
 
 export interface DiceTrayProps {
@@ -83,6 +86,7 @@ export interface DiceTrayProps {
   label?: string;
   rollAction?: unknown;
   hint?: string;
+  selectedIndex?: number;
 }
 
 export interface CoinSpec {
@@ -106,6 +110,33 @@ export interface SkullTrackProps {
   ruleTwist?: string;
   pushAction?: unknown;
   cashoutAction?: unknown;
+}
+
+export interface SlotItemSpec {
+  id: string;
+  name: string;
+  rule: string;
+  formula: string;
+  used?: boolean;
+  locked?: boolean;
+  highlighted?: boolean;
+  tone?: 'accent' | 'success' | 'warning' | 'danger' | 'info';
+  action?: unknown;
+}
+
+export interface SlotBoardProps {
+  slots: SlotItemSpec[];
+  title?: string;
+  selectedDieLabel?: string;
+}
+
+export interface ChamberRackProps {
+  liveCount: number;
+  blankCount: number;
+  nextPeek?: 'live' | 'blank' | null;
+  threatDmg?: number;
+  title?: string;
+  subtitle?: string;
 }
 
 export interface ChartSeries {
@@ -176,7 +207,7 @@ export interface SpriteDefinition {
   frames: [string[], string[]];
 }
 
-export type EncounterId = 'explore' | 'merchant' | 'dragon' | 'oracle' | 'chest' | 'skull' | 'playground';
+export type EncounterId = 'run' | 'explore' | 'merchant' | 'dragon' | 'oracle' | 'chest' | 'skull' | 'playground';
 
 export interface JevQuestionAnswer {
   type: 'choice' | 'score' | 'noul';

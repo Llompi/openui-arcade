@@ -21,6 +21,15 @@ import {
   synthesizeOfflineJevAnswers,
 } from './fateDirector.ts';
 import {
+  applyGambitAction,
+  buildGambitJevPayload,
+  buildGambitOpenUI,
+  createInitialGambitRun,
+  ingestGambitJevDecision,
+  synthesizeOfflineGambitJev,
+  type GambitRunState,
+} from './gambitRun.ts';
+import {
   applyGameAction,
   createInitialProgress,
   getAvailableActions,
@@ -74,6 +83,7 @@ export class ArcadeEngine {
   private latestErrors: OpenUIError[] = [];
 
   readonly progress: GameProgressState = createInitialProgress();
+  gambit: GambitRunState = createInitialGambitRun();
   private lastJevAnswers: Record<string, JevQuestionAnswer> | undefined;
   private pendingFeedback = '';
 
@@ -246,6 +256,30 @@ export class ArcadeEngine {
   async enterEncounter(encounter: EncounterId, actionVerb = 'init', actionDetail = ''): Promise<void> {
     if (encounter === 'explore') {
       this.enterExplore();
+      return;
+    }
+    if (encounter === 'run') {
+      if (actionVerb === 'new_run') {
+        this.gambit = createInitialGambitRun(Date.now() & 0xffff);
+      } else if (this.activeEncounter === 'run' && actionVerb === 'init' && this.renderer.getParseResult()?.root) {
+        return;
+      }
+      this.cancelStreaming();
+      this.activeEncounter = 'run';
+      this.callbacks.onEncounterChange?.('run');
+      arcadeAudio.playConfirm();
+      const src = buildGambitOpenUI(this.gambit);
+      const parseRes = this.renderer.updateSourceInPlace(src);
+      this.renderer.scrollBy(-9999);
+      const offlineJev = synthesizeOfflineGambitJev(this.gambit);
+      this.callbacks.onJevUpdate?.({
+        model: 'typesafe-jev-system-1',
+        latencyMs: 18,
+        mode: this.liveAvailable && !this.forceReplay ? 'live' : 'replay',
+        summary: `Floor ${this.gambit.floor}/${this.gambit.maxFloors} • Phase ${this.gambit.phase.toUpperCase()} • ${this.gambit.jevMutationsTriggered} Mutations`,
+        answers: offlineJev,
+      });
+      this.callbacks.onStreamUpdate?.(src, false, parseRes, this.latestErrors);
       return;
     }
     if (
@@ -558,11 +592,64 @@ export class ArcadeEngine {
 
   private handleRendererAction(event: ActionEvent): void {
     const verb = String(event.params?.verb || event.humanFriendlyMessage || '').toLowerCase();
-    const target = String(event.params?.target || '');
+    const rawTarget = String(event.params?.target || '');
+    const choiceValue = event.params?.choiceValue ? String(event.params.choiceValue) : '';
+    const target = verb === 'map_pick' && choiceValue ? choiceValue : rawTarget;
     const payload = String(event.params?.payload || '');
 
+    if (this.activeEncounter === 'run') {
+      const res = applyGambitAction(this.gambit, verb, target, payload, performance.now());
+      if (res.handled) {
+        if (res.sfx === 'coin') arcadeAudio.playCoin();
+        else if (res.sfx === 'hit') arcadeAudio.playHit();
+        else if (res.sfx === 'fanfare') arcadeAudio.playFanfare();
+        else arcadeAudio.playConfirm();
+
+        const src = buildGambitOpenUI(this.gambit);
+        const parseRes = this.renderer.updateSourceInPlace(src);
+        if (res.phaseChanged) {
+          this.renderer.scrollBy(-9999);
+        }
+        const jevSummary: JevDecisionResult = {
+          model: 'typesafe-jev-system-1',
+          latencyMs: this.liveAvailable && !this.forceReplay ? 0 : 18,
+          mode: this.liveAvailable && !this.forceReplay ? 'live' : 'replay',
+          summary: `Floor ${this.gambit.floor}/${this.gambit.maxFloors} • ${this.gambit.activeJevMutations.length} Jev Counter(s) Active`,
+          answers: synthesizeOfflineGambitJev(this.gambit),
+        };
+        this.callbacks.onJevUpdate?.(jevSummary);
+        this.callbacks.onStreamUpdate?.(src, false, parseRes, this.latestErrors);
+        if (verb !== 'dice_select' && this.liveAvailable && !this.forceReplay) {
+          void this.refreshGambitJevInBackground(verb);
+        }
+      }
+      return;
+    }
+
     if (verb === 'leave' || verb === 'flee' || verb === 'retreat') {
+      if (this.activeEncounter === 'playground') {
+        void this.enterEncounter('run');
+        return;
+      }
       this.enterExplore();
+      return;
+    }
+
+    if (this.activeEncounter === 'playground') {
+      arcadeAudio.playConfirm();
+      const targetDesc = [target, payload].filter(Boolean).join(' • ') || event.humanFriendlyMessage || 'widget';
+      this.progress.unlockToast = {
+        title: `PLAYGROUND: ${verb.toUpperCase()}`,
+        subtitle: targetDesc,
+        untilMs: performance.now() + 2000,
+      };
+      this.callbacks.onJevUpdate?.({
+        model: 'playground-sandbox',
+        latencyMs: 0,
+        mode: this.liveAvailable && !this.forceReplay ? 'live' : 'replay',
+        summary: `Widget event "${verb}" -> ${targetDesc}`,
+        answers: this.lastJevAnswers ?? {},
+      });
       return;
     }
 
@@ -676,6 +763,34 @@ export class ArcadeEngine {
     }
   }
 
+  private async refreshGambitJevInBackground(lastVerb: string): Promise<void> {
+    try {
+      const payload = buildGambitJevPayload(this.gambit, lastVerb);
+      const jevRes = await fetch('/api/jev', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!jevRes.ok || this.activeEncounter !== 'run') return;
+      const jevData = (await jevRes.json()) as {
+        model: string;
+        latencyMs: number;
+        answers: JevDecisionResult['answers'];
+      };
+      if (this.activeEncounter !== 'run') return;
+      ingestGambitJevDecision(this.gambit, jevData.answers);
+      this.callbacks.onJevUpdate?.({
+        model: jevData.model,
+        latencyMs: jevData.latencyMs,
+        mode: 'live',
+        summary: `Jev-on-Jev (${this.gambit.jevChain.length} steps) • ${this.gambit.activeJevMutations.join(', ') || 'adapting'} in ${jevData.latencyMs}ms`,
+        answers: jevData.answers,
+      });
+    } catch (err) {
+      console.debug('Background Gambit Jev skipped:', err);
+    }
+  }
+
   private cancelStreaming(): void {
     if (this.replayTimer !== null) {
       window.clearInterval(this.replayTimer);
@@ -770,55 +885,55 @@ export class ArcadeEngine {
       ctx.restore();
     }
 
-    // Compact Canvas-native Hero HUD strip at top-left
-    const compactHud = viewport.w < 460;
-    const hudX = compactHud ? 8 : 12;
-    const hudY = compactHud ? 8 : 12;
-    const hasSword = this.progress.inventory.firebrandBlade || this.progress.inventory.voidLance;
-    const hasShield = this.progress.inventory.aegisBuckler;
-    const gearExtra = (hasSword ? 22 : 0) + (hasShield ? 22 : 0);
-    const hudW = (compactHud ? 220 : 268) + gearExtra;
-    const hudH = compactHud ? 28 : 34;
-    ctx.save();
-    ctx.fillStyle = 'rgba(8, 10, 20, 0.86)';
-    ctx.fillRect(hudX, hudY, hudW, hudH);
-    ctx.strokeStyle = theme.borderInner;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(hudX, hudY, hudW, hudH);
-    drawSprite(ctx, 'heart', hudX + 6, hudY + (compactHud ? 4 : 5), compactHud ? 1.25 : 1.5, 0, false);
-    ctx.font = `${compactHud ? 8 : 9}px ${theme.fontFamily}`;
-    ctx.fillStyle = theme.text;
-    ctx.textBaseline = 'top';
-    ctx.fillText(
-      `HP ${this.progress.hp}/${this.progress.maxHp}`,
-      hudX + (compactHud ? 28 : 34),
-      hudY + (compactHud ? 10 : 11),
-    );
-    drawSprite(
-      ctx,
-      'coin',
-      hudX + (compactHud ? 116 : 132),
-      hudY + (compactHud ? 4 : 5),
-      compactHud ? 1.25 : 1.5,
-      Math.floor(nowMs / 300) % 2 === 0 ? 0 : 1,
-      false,
-    );
-    ctx.fillStyle = theme.accent;
-    ctx.fillText(`${this.progress.gold}g`, hudX + (compactHud ? 138 : 158), hudY + (compactHud ? 10 : 11));
-    ctx.fillStyle = theme.info;
-    ctx.fillText(`LV${this.progress.level}`, hudX + (compactHud ? 186 : 216), hudY + (compactHud ? 10 : 11));
-    let gearX = hudX + (compactHud ? 222 : 262);
-    if (hasSword) {
-      drawSprite(ctx, 'sword', gearX, hudY + (compactHud ? 4 : 5), compactHud ? 1.2 : 1.4, 0, false);
-      gearX += 22;
-    }
-    if (hasShield) {
-      drawSprite(ctx, 'shield', gearX, hudY + (compactHud ? 4 : 5), compactHud ? 1.2 : 1.4, 0, false);
-    }
-    ctx.restore();
-
-    // Skull Checkpoint, Favored Craft Tier & Omen banner in explore mode
     if (this.activeEncounter === 'explore') {
+      // Compact Canvas-native Hero HUD strip at top-left
+      const compactHud = viewport.w < 460;
+      const hudX = compactHud ? 8 : 12;
+      const hudY = compactHud ? 8 : 12;
+      const hasSword = this.progress.inventory.firebrandBlade || this.progress.inventory.voidLance;
+      const hasShield = this.progress.inventory.aegisBuckler;
+      const gearExtra = (hasSword ? 22 : 0) + (hasShield ? 22 : 0);
+      const hudW = (compactHud ? 220 : 268) + gearExtra;
+      const hudH = compactHud ? 28 : 34;
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 10, 20, 0.86)';
+      ctx.fillRect(hudX, hudY, hudW, hudH);
+      ctx.strokeStyle = theme.borderInner;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(hudX, hudY, hudW, hudH);
+      drawSprite(ctx, 'heart', hudX + 6, hudY + (compactHud ? 4 : 5), compactHud ? 1.25 : 1.5, 0, false);
+      ctx.font = `${compactHud ? 8 : 9}px ${theme.fontFamily}`;
+      ctx.fillStyle = theme.text;
+      ctx.textBaseline = 'top';
+      ctx.fillText(
+        `HP ${this.progress.hp}/${this.progress.maxHp}`,
+        hudX + (compactHud ? 28 : 34),
+        hudY + (compactHud ? 10 : 11),
+      );
+      drawSprite(
+        ctx,
+        'coin',
+        hudX + (compactHud ? 116 : 132),
+        hudY + (compactHud ? 4 : 5),
+        compactHud ? 1.25 : 1.5,
+        Math.floor(nowMs / 300) % 2 === 0 ? 0 : 1,
+        false,
+      );
+      ctx.fillStyle = theme.accent;
+      ctx.fillText(`${this.progress.gold}g`, hudX + (compactHud ? 138 : 158), hudY + (compactHud ? 10 : 11));
+      ctx.fillStyle = theme.info;
+      ctx.fillText(`LV${this.progress.level}`, hudX + (compactHud ? 186 : 216), hudY + (compactHud ? 10 : 11));
+      let gearX = hudX + (compactHud ? 222 : 262);
+      if (hasSword) {
+        drawSprite(ctx, 'sword', gearX, hudY + (compactHud ? 4 : 5), compactHud ? 1.2 : 1.4, 0, false);
+        gearX += 22;
+      }
+      if (hasShield) {
+        drawSprite(ctx, 'shield', gearX, hudY + (compactHud ? 4 : 5), compactHud ? 1.2 : 1.4, 0, false);
+      }
+      ctx.restore();
+
+      // Skull Checkpoint, Favored Craft Tier & Omen banner in explore mode
       const hud = getFateHudSummary(this.progress);
       const qText = compactHud
         ? `${hud.skullLabel} • ${hud.craftLabel}`
@@ -846,37 +961,59 @@ export class ArcadeEngine {
 
       // Draw animated encounter sprite portrait on the top-right corner of the overlay
       const spriteId =
-        this.activeEncounter === 'merchant'
-          ? 'goblin'
-          : this.activeEncounter === 'dragon'
-            ? 'dragon'
-            : this.activeEncounter === 'oracle'
-              ? 'oracle'
-              : this.activeEncounter === 'chest'
-                ? 'chest'
-                : this.activeEncounter === 'skull'
-                  ? 'skull'
-                  : 'hero';
+        this.activeEncounter === 'run'
+          ? this.gambit.phase === 'opener' || this.gambit.phase === 'shrine'
+            ? 'oracle'
+            : this.gambit.phase === 'wager' || this.gambit.phase === 'market'
+              ? 'goblin'
+              : this.gambit.phase === 'skull'
+                ? 'skull'
+                : this.gambit.phase === 'combat'
+                  ? this.gambit.enemyId === 'dragon'
+                    ? 'dragon'
+                    : this.gambit.enemyId === 'mimic'
+                      ? 'chest'
+                      : this.gambit.enemyId === 'warden'
+                        ? 'skull'
+                        : 'goblin'
+                  : this.gambit.phase === 'autopsy'
+                    ? this.gambit.won
+                      ? 'hero'
+                      : 'skull'
+                    : 'dragon'
+          : this.activeEncounter === 'merchant'
+            ? 'goblin'
+            : this.activeEncounter === 'dragon'
+              ? 'dragon'
+              : this.activeEncounter === 'oracle'
+                ? 'oracle'
+                : this.activeEncounter === 'chest'
+                  ? 'chest'
+                  : this.activeEncounter === 'skull'
+                    ? 'skull'
+                    : 'hero';
       const frame: 0 | 1 = Math.floor(nowMs / 280) % 2 === 0 ? 0 : 1;
-      const scale = spriteId === 'dragon' ? 1.5 : 2;
-      const px = overlay.x + overlay.w - (spriteId === 'dragon' ? 68 : 48);
-      const py = overlay.y - 10;
+      const scale = spriteId === 'dragon' ? 1.1 : 1.35;
+      const px = overlay.x + overlay.w - (spriteId === 'dragon' ? 38 : 30);
+      const py = Math.max(0, overlay.y - 11);
       drawSprite(ctx, spriteId, px, py, scale, frame, false);
     }
 
     // Animated Unlock Toast banner (rendered above everything when active)
-    if (this.progress.unlockToast && nowMs < this.progress.unlockToast.untilMs) {
+    const activeToast =
+      this.activeEncounter === 'run' ? this.gambit.unlockToast : this.progress.unlockToast;
+    if (activeToast && nowMs < activeToast.untilMs) {
       const toastW = Math.min(viewport.w - 16, 356);
       const subLines = wrapPixelText(
         ctx,
-        this.progress.unlockToast.subtitle,
+        activeToast.subtitle,
         toastW - 20,
         8,
         theme.fontFamily,
       );
       const toastH = 26 + subLines.length * 13 + 4;
       const tx = Math.round(viewport.x + (viewport.w - toastW) / 2);
-      const ty = Math.round(viewport.y + 10);
+      const ty = Math.round(viewport.y + viewport.h - toastH - 12);
       ctx.save();
       ctx.fillStyle = theme.panelBg;
       ctx.fillRect(tx, ty, toastW, toastH);
@@ -886,7 +1023,7 @@ export class ArcadeEngine {
       ctx.restore();
       drawFittedPixelText(
         ctx,
-        `* ${this.progress.unlockToast.title}`,
+        `* ${activeToast.title}`,
         tx + toastW / 2,
         ty + 7,
         toastW - 16,

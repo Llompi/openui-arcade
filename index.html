@@ -8,6 +8,10 @@
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='24' font-size='24'>🔥</text></svg>"
+    />
     <title>OPENUI ARCADE — Burn The Chatbox: Silicon Dungeon</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -25,14 +29,13 @@
             <strong>OPENUI ARCADE</strong>
             <span>CANVAS 2D RENDERER × JEV SYSTEM-1</span>
           </div>
+          <span id="mode-pill" class="mode-pill replay">REPLAY MODE</span>
         </div>
 
         <nav class="encounter-nav" id="encounter-nav" aria-label="Encounters">
-          <button type="button" data-encounter="explore" class="nav-btn active">1. DUNGEON</button>
-          <button type="button" data-encounter="merchant" class="nav-btn">2. GOBLIN SHOP</button>
-          <button type="button" data-encounter="dragon" class="nav-btn">3. GLITCH DRAGON</button>
-          <button type="button" data-encounter="oracle" class="nav-btn">4. GUILD ORACLE</button>
-          <button type="button" data-encounter="playground" class="nav-btn">5. PLAYGROUND</button>
+          <button type="button" data-encounter="run" class="nav-btn active">1. PLAY RUN</button>
+          <button type="button" id="new-run-btn" class="nav-btn">2. NEW RUN</button>
+          <button type="button" data-encounter="playground" class="nav-btn">3. PLAYGROUND</button>
         </nav>
 
         <div class="controls">
@@ -45,7 +48,6 @@
           <button type="button" id="crt-toggle" class="tool-btn active" title="Toggle CRT Scanlines">CRT</button>
           <button type="button" id="audio-toggle" class="tool-btn active" title="Toggle 8-Bit Audio">SFX ON</button>
           <button type="button" id="inspector-toggle" class="tool-btn active" title="Toggle Inspector Drawer">INSPECTOR</button>
-          <span id="mode-pill" class="mode-pill replay">REPLAY MODE</span>
         </div>
       </header>
 
