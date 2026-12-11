@@ -206,55 +206,58 @@ select {
   display: none;
 }
 
-.dpad {
-  display: grid;
-  grid-template-columns: repeat(3, 40px);
-  grid-template-rows: repeat(3, 40px);
-  gap: 2px;
+.joystick {
+  position: relative;
+  width: 112px;
+  height: 112px;
   pointer-events: auto;
-}
-
-.dpad-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 6px;
-  border: 2px solid rgba(244, 200, 66, 0.6);
-  background: rgba(16, 20, 38, 0.72);
-  color: var(--accent);
-  font-size: 14px;
-  font-weight: 700;
+  touch-action: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
-  touch-action: none;
-  cursor: pointer;
+  cursor: grab;
 }
 
-.dpad-btn:active,
-.dpad-btn.pressed {
-  background: rgba(244, 200, 66, 0.85);
-  color: #111324;
+.joystick.active {
+  cursor: grabbing;
 }
 
-.dpad-btn.up {
-  grid-column: 2;
-  grid-row: 1;
+.joystick-ring {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 2px solid rgba(244, 200, 66, 0.58);
+  background: radial-gradient(circle, rgba(24, 30, 56, 0.78) 0%, rgba(10, 14, 28, 0.72) 72%);
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.65), 0 0 10px rgba(244, 200, 66, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.dpad-btn.left {
-  grid-column: 1;
-  grid-row: 2;
+.joystick-crosshair {
+  position: absolute;
+  width: 58%;
+  height: 58%;
+  border-radius: 50%;
+  border: 1px dashed rgba(152, 166, 212, 0.28);
+  pointer-events: none;
 }
 
-.dpad-btn.right {
-  grid-column: 3;
-  grid-row: 2;
+.joystick-knob {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: radial-gradient(circle at 35% 32%, #ffe680 0%, #f4c842 52%, #b58417 100%);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.65), 0 0 10px rgba(244, 200, 66, 0.4);
+  transition: transform 0.14s ease-out;
+  pointer-events: none;
 }
 
-.dpad-btn.down {
-  grid-column: 2;
-  grid-row: 3;
+.joystick.active .joystick-knob {
+  transition: none;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.75), 0 0 16px rgba(244, 200, 66, 0.75);
 }
 
 .engage-btn {

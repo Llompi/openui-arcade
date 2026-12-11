@@ -248,6 +248,13 @@ export class ArcadeEngine {
       this.enterExplore();
       return;
     }
+    if (
+      encounter === this.activeEncounter &&
+      actionVerb === 'init' &&
+      this.renderer.getParseResult()?.root
+    ) {
+      return;
+    }
     this.cancelStreaming();
     this.activeEncounter = encounter;
     this.callbacks.onEncounterChange?.(encounter);
@@ -580,8 +587,92 @@ export class ArcadeEngine {
       else if (res.sfx === 'fanfare') arcadeAudio.playFanfare();
       else arcadeAudio.playConfirm();
 
-      this.pendingFeedback = res.feedback;
-      void this.enterEncounter(this.activeEncounter, verb, `${target} ${payload}`.trim());
+      this.refreshEncounterInPlace(
+        this.activeEncounter,
+        verb,
+        `${target} ${payload}`.trim(),
+        res.feedback,
+      );
+    }
+  }
+
+  private refreshEncounterInPlace(
+    encounter: EncounterKind,
+    verb: string,
+    detail: string,
+    feedback: string,
+  ): void {
+    this.cancelStreaming();
+    const isSettingOnly = verb === 'dice_toggle_lock';
+
+    if (!isSettingOnly && (!this.liveAvailable || this.forceReplay)) {
+      const offlineAnswers = synthesizeOfflineJevAnswers(this.progress, encounter, verb);
+      ingestJevDecision(this.progress, encounter, offlineAnswers, Date.now());
+      this.lastJevAnswers = offlineAnswers;
+      this.progress.stats.jevDecisions += 1;
+    }
+
+    const jevSnapshot: JevDecisionResult = {
+      model: 'typesafe-jev-system-1',
+      latencyMs: this.liveAvailable && !this.forceReplay ? 0 : 42,
+      mode: this.liveAvailable && !this.forceReplay ? 'live' : 'replay',
+      summary: `Fate Omen: ${this.progress.fate.omen.toUpperCase()} • ${this.progress.fate.activeTwist.toUpperCase()}`,
+      answers: this.lastJevAnswers ?? {},
+    };
+
+    const scene = buildDynamicScene(this.progress, encounter, feedback, jevSnapshot);
+    this.progress.stats.uiScreensStreamed += 1;
+    const parseRes = this.renderer.updateSourceInPlace(scene.openui);
+    if (verb === 'new-game') {
+      this.renderer.scrollBy(-9999);
+    }
+    this.callbacks.onJevUpdate?.(jevSnapshot);
+    this.callbacks.onStreamUpdate?.(scene.openui, false, parseRes, this.latestErrors);
+
+    if (!isSettingOnly && this.liveAvailable && !this.forceReplay) {
+      void this.refreshJevInBackground(encounter, verb, detail, feedback);
+    }
+  }
+
+  private async refreshJevInBackground(
+    encounter: EncounterKind,
+    actionVerb: string,
+    actionDetail: string,
+    feedback: string,
+  ): Promise<void> {
+    try {
+      const payload = buildRecursiveJevPayload(this.progress, encounter, actionVerb, actionDetail);
+      const jevRes = await fetch('/api/jev', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!jevRes.ok || this.activeEncounter !== encounter) return;
+      const jevData = (await jevRes.json()) as {
+        model: string;
+        latencyMs: number;
+        answers: JevDecisionResult['answers'];
+      };
+      if (this.activeEncounter !== encounter) return;
+
+      this.lastJevAnswers = jevData.answers;
+      ingestJevDecision(this.progress, encounter, jevData.answers, Date.now());
+      this.progress.stats.jevDecisions += 1;
+      const jevResult: JevDecisionResult = {
+        model: jevData.model,
+        latencyMs: jevData.latencyMs,
+        mode: 'live',
+        summary: `Jev-on-Jev (${this.progress.fate.jevChain.length} turns) • Omen ${this.progress.fate.omen.toUpperCase()} in ${jevData.latencyMs}ms.`,
+        answers: jevData.answers,
+      };
+      this.callbacks.onJevUpdate?.(jevResult);
+      const scene = buildDynamicScene(this.progress, encounter, feedback, jevResult);
+      if (scene.openui !== this.renderer.getSource()) {
+        const res = this.renderer.updateSourceInPlace(scene.openui);
+        this.callbacks.onStreamUpdate?.(scene.openui, false, res, this.latestErrors);
+      }
+    } catch (err) {
+      console.debug('Background Jev update skipped:', err);
     }
   }
 

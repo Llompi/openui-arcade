@@ -28,11 +28,11 @@
         </div>
 
         <nav class="encounter-nav" id="encounter-nav" aria-label="Encounters">
-          <button data-encounter="explore" class="nav-btn active">1. DUNGEON</button>
-          <button data-encounter="merchant" class="nav-btn">2. GOBLIN SHOP</button>
-          <button data-encounter="dragon" class="nav-btn">3. GLITCH DRAGON</button>
-          <button data-encounter="oracle" class="nav-btn">4. GUILD ORACLE</button>
-          <button data-encounter="playground" class="nav-btn">5. PLAYGROUND</button>
+          <button type="button" data-encounter="explore" class="nav-btn active">1. DUNGEON</button>
+          <button type="button" data-encounter="merchant" class="nav-btn">2. GOBLIN SHOP</button>
+          <button type="button" data-encounter="dragon" class="nav-btn">3. GLITCH DRAGON</button>
+          <button type="button" data-encounter="oracle" class="nav-btn">4. GUILD ORACLE</button>
+          <button type="button" data-encounter="playground" class="nav-btn">5. PLAYGROUND</button>
         </nav>
 
         <div class="controls">
@@ -42,9 +42,9 @@
             <option value="dmg">Pocket DMG</option>
             <option value="nes">Classic 8-Bit</option>
           </select>
-          <button id="crt-toggle" class="tool-btn active" title="Toggle CRT Scanlines">CRT</button>
-          <button id="audio-toggle" class="tool-btn active" title="Toggle 8-Bit Audio">SFX ON</button>
-          <button id="inspector-toggle" class="tool-btn active" title="Toggle Inspector Drawer">INSPECTOR</button>
+          <button type="button" id="crt-toggle" class="tool-btn active" title="Toggle CRT Scanlines">CRT</button>
+          <button type="button" id="audio-toggle" class="tool-btn active" title="Toggle 8-Bit Audio">SFX ON</button>
+          <button type="button" id="inspector-toggle" class="tool-btn active" title="Toggle Inspector Drawer">INSPECTOR</button>
           <span id="mode-pill" class="mode-pill replay">REPLAY MODE</span>
         </div>
       </header>
@@ -54,11 +54,11 @@
           <canvas id="arcade-canvas" tabindex="0"></canvas>
 
           <div class="touch-controls hidden" id="touch-controls" aria-label="Touch Game Controls">
-            <div class="dpad" id="touch-dpad">
-              <button type="button" class="dpad-btn up" data-dx="0" data-dy="-1" aria-label="Move Up">▲</button>
-              <button type="button" class="dpad-btn left" data-dx="-1" data-dy="0" aria-label="Move Left">◀</button>
-              <button type="button" class="dpad-btn right" data-dx="1" data-dy="0" aria-label="Move Right">▶</button>
-              <button type="button" class="dpad-btn down" data-dx="0" data-dy="1" aria-label="Move Down">▼</button>
+            <div class="joystick" id="touch-joystick" role="application" aria-label="Movement Joystick">
+              <div class="joystick-ring">
+                <div class="joystick-crosshair"></div>
+                <div class="joystick-knob" id="joystick-knob"></div>
+              </div>
             </div>
             <button type="button" class="engage-btn" id="touch-engage-btn" disabled>ENGAGE</button>
           </div>
@@ -106,8 +106,8 @@
             </div>
             <textarea id="playground-input" spellcheck="false"></textarea>
             <div class="playground-actions">
-              <button id="playground-stream-btn" class="action-btn primary">STREAM TO CANVAS</button>
-              <button id="playground-instant-btn" class="action-btn">INSTANT RENDER</button>
+              <button type="button" id="playground-stream-btn" class="action-btn primary">STREAM TO CANVAS</button>
+              <button type="button" id="playground-instant-btn" class="action-btn">INSTANT RENDER</button>
             </div>
           </div>
         </aside>

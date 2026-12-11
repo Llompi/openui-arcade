@@ -1,5 +1,6 @@
 import './styles.css';
 import { ArcadeEngine } from './game/engine.ts';
+import { computeJoystickVector } from './game/joystick.ts';
 import { PLAYGROUND_PRESETS } from './game/replays.ts';
 import {
   arcadeAudio,
@@ -23,7 +24,8 @@ const modePill = document.getElementById('mode-pill') as HTMLElement;
 const stageHintEl = document.getElementById('stage-hint') as HTMLElement;
 
 const touchControlsEl = document.getElementById('touch-controls') as HTMLElement;
-const touchDpadEl = document.getElementById('touch-dpad') as HTMLElement;
+const touchJoystickEl = document.getElementById('touch-joystick') as HTMLElement;
+const joystickKnobEl = document.getElementById('joystick-knob') as HTMLElement;
 const touchEngageBtn = document.getElementById('touch-engage-btn') as HTMLButtonElement;
 const mobileCanvasInput = document.getElementById('mobile-canvas-input') as HTMLInputElement;
 
@@ -156,7 +158,15 @@ const engine = new ArcadeEngine({
     touchEngageBtn.disabled = false;
     touchEngageBtn.classList.add('ready');
     touchEngageBtn.textContent =
-      nearby === 'merchant' ? 'SHOP' : nearby === 'dragon' ? 'FIGHT' : 'ORACLE';
+      nearby === 'merchant'
+        ? 'SHOP'
+        : nearby === 'dragon'
+          ? 'FIGHT'
+          : nearby === 'chest'
+            ? 'CHEST'
+            : nearby === 'skull'
+              ? 'SKULL'
+              : 'ORACLE';
   },
   onActiveInputChange(active) {
     if (!active) {
@@ -183,7 +193,7 @@ updateTouchControlsVisibility('explore');
 
 if (isTouchDevice) {
   stageHintEl.textContent =
-    'Tap floor or D-Pad to move • Tap NPC to engage • Swipe to scroll UI';
+    'Drag joystick or tap floor to move • Tap NPC/Chest/Skull • Swipe to scroll UI';
 }
 
 if (isNarrowMobile) {
@@ -230,6 +240,7 @@ encounterNav.addEventListener('click', (e) => {
   const target = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-encounter]');
   if (!target?.dataset.encounter) return;
   const enc = target.dataset.encounter as EncounterId;
+  if (enc === engine.getActiveEncounter()) return;
   void engine.enterEncounter(enc);
   if (!isTouchDevice) canvas.focus();
 });
@@ -287,25 +298,57 @@ mobileCanvasInput.addEventListener('blur', () => {
   engine.renderer.blurActiveInput();
 });
 
-// Wire on-screen touch D-Pad and ENGAGE button
-for (const btn of touchDpadEl.querySelectorAll<HTMLButtonElement>('.dpad-btn')) {
-  const dx = Number(btn.dataset.dx || 0);
-  const dy = Number(btn.dataset.dy || 0);
-  const press = (ev: PointerEvent): void => {
-    ev.preventDefault();
-    arcadeAudio.unlock();
-    btn.classList.add('pressed');
-    engine.setVirtualDirection(dx, dy);
-  };
-  const release = (): void => {
-    btn.classList.remove('pressed');
-    engine.setVirtualDirection(0, 0);
-  };
-  btn.addEventListener('pointerdown', press);
-  btn.addEventListener('pointerup', release);
-  btn.addEventListener('pointercancel', release);
-  btn.addEventListener('pointerleave', release);
+// Wire analog 360° touch Virtual Joystick and ENGAGE button
+let joystickPointerId: number | null = null;
+
+function updateJoystickFromPointer(ev: PointerEvent): void {
+  const rect = touchJoystickEl.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const maxRadius = Math.max(20, rect.width / 2 - 22);
+  const vec = computeJoystickVector(ev.clientX - cx, ev.clientY - cy, maxRadius);
+  joystickKnobEl.style.transform = `translate3d(${vec.knobX.toFixed(1)}px, ${vec.knobY.toFixed(1)}px, 0)`;
+  engine.setVirtualDirection(vec.dx, vec.dy);
 }
+
+function releaseJoystick(ev?: PointerEvent): void {
+  if (ev && joystickPointerId !== ev.pointerId) return;
+  joystickPointerId = null;
+  touchJoystickEl.classList.remove('active');
+  joystickKnobEl.style.transform = 'translate3d(0px, 0px, 0)';
+  engine.setVirtualDirection(0, 0);
+  if (ev) {
+    try {
+      if (touchJoystickEl.hasPointerCapture(ev.pointerId)) {
+        touchJoystickEl.releasePointerCapture(ev.pointerId);
+      }
+    } catch (err) {
+      console.debug('releasePointerCapture unsupported:', err);
+    }
+  }
+}
+
+touchJoystickEl.addEventListener('pointerdown', (ev) => {
+  ev.preventDefault();
+  arcadeAudio.unlock();
+  joystickPointerId = ev.pointerId;
+  touchJoystickEl.classList.add('active');
+  updateJoystickFromPointer(ev);
+  try {
+    touchJoystickEl.setPointerCapture(ev.pointerId);
+  } catch (err) {
+    console.debug('setPointerCapture unsupported:', err);
+  }
+});
+
+touchJoystickEl.addEventListener('pointermove', (ev) => {
+  if (joystickPointerId !== ev.pointerId) return;
+  ev.preventDefault();
+  updateJoystickFromPointer(ev);
+});
+
+touchJoystickEl.addEventListener('pointerup', (ev) => releaseJoystick(ev));
+touchJoystickEl.addEventListener('pointercancel', (ev) => releaseJoystick(ev));
 
 touchEngageBtn.addEventListener('pointerdown', (ev) => {
   ev.preventDefault();

@@ -211,6 +211,17 @@ export class OpenUICanvasRenderer {
     return this.parseResult;
   }
 
+  /** Replace parsed OpenUI tree without resetting scrollOffset, tabs, inputs, or showing loading flicker. */
+  updateSourceInPlace(lang: string): ParseResult {
+    const nextParser = createStreamingParser(arcadeJSONSchema, 'Stack');
+    this.parser = nextParser;
+    this.sourceText = lang;
+    this.isComplete = true;
+    this.parseResult = nextParser.set(lang, true);
+    this.emitParserCallbacks();
+    return this.parseResult;
+  }
+
   appendChunk(chunk: string, complete = false): ParseResult {
     this.sourceText += chunk;
     this.isComplete = complete;
