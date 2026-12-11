@@ -1,0 +1,422 @@
+import { z } from 'zod/v4';
+import {
+  action,
+  createLibrary,
+  defineAction,
+  defineComponent,
+  generateSystemPrompt,
+} from '@openuidev/lang-core';
+
+const ToneEnum = z.enum(['accent', 'success', 'warning', 'danger', 'info']);
+
+const SeriesSchema = z.object({
+  label: z.string(),
+  values: z.array(z.number()),
+  color: z.string().optional(),
+});
+
+const TabItemSchema = z.object({
+  label: z.string(),
+  content: z.any(),
+});
+
+const AccordionItemSchema = z.object({
+  title: z.string(),
+  content: z.any(),
+  defaultOpen: z.boolean().optional(),
+});
+
+const TableColumnSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  align: z.enum(['left', 'right']).optional(),
+});
+
+const ChoiceOptionSchema = z.object({
+  label: z.string(),
+  value: z.string(),
+  hint: z.string().optional(),
+});
+
+export const GameAction = defineAction({
+  name: 'GameAction',
+  description: 'Trigger an in-game RPG action such as attack, negotiate, buy, accept, or flee',
+  params: z.object({
+    verb: z.string(),
+    target: z.string().optional(),
+    payload: z.string().optional(),
+  }),
+});
+
+// Forward-friendly child union for layout containers:
+// Note: createLibrary resolves components inside the library; using z.any() for recursive children
+// keeps Zod schema compilation fast while individual components stay strictly typed.
+const AnyChild = z.any();
+
+export const CardHeader = defineComponent({
+  name: 'CardHeader',
+  description: 'Header bar for an RPG card with title, optional subtitle, and optional badge text',
+  props: z.object({
+    title: z.string(),
+    subtitle: z.string().optional(),
+    badge: z.string().optional(),
+  }),
+  component: 'CardHeader',
+});
+
+export const TextContent = defineComponent({
+  name: 'TextContent',
+  description: 'Render crisp pixel-art text in regular, heading, or muted style',
+  props: z.object({
+    text: z.string(),
+    variant: z.enum(['body', 'title', 'subtitle', 'muted', 'code']).optional(),
+  }),
+  component: 'TextContent',
+});
+
+export const Badge = defineComponent({
+  name: 'Badge',
+  description: 'Compact colored RPG pill badge',
+  props: z.object({
+    label: z.string(),
+    tone: ToneEnum.optional(),
+  }),
+  component: 'Badge',
+});
+
+export const Tag = defineComponent({
+  name: 'Tag',
+  description: 'Compact bracketed pixel tag',
+  props: z.object({
+    label: z.string(),
+    tone: ToneEnum.optional(),
+  }),
+  component: 'Tag',
+});
+
+export const Divider = defineComponent({
+  name: 'Divider',
+  description: 'Horizontal pixel divider rule with optional centered label',
+  props: z.object({
+    label: z.string().optional(),
+  }),
+  component: 'Divider',
+});
+
+export const Callout = defineComponent({
+  name: 'Callout',
+  description: 'Highlighted RPG alert box for boss warnings, oracle prophecies, or shop deals',
+  props: z.object({
+    title: z.string(),
+    message: z.string(),
+    tone: ToneEnum.optional(),
+  }),
+  component: 'Callout',
+});
+
+export const StatCard = defineComponent({
+  name: 'StatCard',
+  description: 'Compact metric tile showing a stat label, value, and optional delta',
+  props: z.object({
+    label: z.string(),
+    value: z.string(),
+    delta: z.string().optional(),
+    tone: ToneEnum.optional(),
+  }),
+  component: 'StatCard',
+});
+
+export const ProgressBar = defineComponent({
+  name: 'ProgressBar',
+  description: 'Segmented pixel-art HP, MP, XP, or charge bar',
+  props: z.object({
+    label: z.string().optional(),
+    value: z.number(),
+    max: z.number().optional(),
+    segments: z.number().optional(),
+    tone: ToneEnum.optional(),
+    showValue: z.boolean().optional(),
+  }),
+  component: 'ProgressBar',
+});
+
+export const Gauge = defineComponent({
+  name: 'Gauge',
+  description: 'Radial pixel-art probability or threat gauge (0-100)',
+  props: z.object({
+    label: z.string(),
+    value: z.number(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    unit: z.string().optional(),
+    tone: ToneEnum.optional(),
+  }),
+  component: 'Gauge',
+});
+
+export const Table = defineComponent({
+  name: 'Table',
+  description: 'Retro pixel-bordered RPG inventory, loot, or quest table',
+  props: z.object({
+    columns: z.array(TableColumnSchema),
+    rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))),
+    caption: z.string().optional(),
+  }),
+  component: 'Table',
+});
+
+export const BarChart = defineComponent({
+  name: 'BarChart',
+  description: 'Canvas 2D pixel bar chart for damage logs, prices, or confidence distributions',
+  props: z.object({
+    labels: z.array(z.string()),
+    series: z.array(SeriesSchema),
+    title: z.string().optional(),
+    maxValue: z.number().optional(),
+  }),
+  component: 'BarChart',
+});
+
+export const LineChart = defineComponent({
+  name: 'LineChart',
+  description: 'Canvas 2D pixel line chart for combat telemetry or DPS over turns',
+  props: z.object({
+    labels: z.array(z.string()),
+    series: z.array(SeriesSchema),
+    title: z.string().optional(),
+    minValue: z.number().optional(),
+    maxValue: z.number().optional(),
+  }),
+  component: 'LineChart',
+});
+
+export const RadarChart = defineComponent({
+  name: 'RadarChart',
+  description: 'Canvas 2D RPG character/boss attribute spider chart',
+  props: z.object({
+    axes: z.array(z.string()),
+    series: z.array(SeriesSchema),
+    title: z.string().optional(),
+    maxValue: z.number().optional(),
+  }),
+  component: 'RadarChart',
+});
+
+export const Button = defineComponent({
+  name: 'Button',
+  description: 'Interactive pixel RPG action button',
+  props: z.object({
+    label: z.string(),
+    action: action().optional(),
+    variant: z.enum(['primary', 'secondary', 'danger', 'ghost']).optional(),
+  }),
+  component: 'Button',
+});
+
+export const Buttons = defineComponent({
+  name: 'Buttons',
+  description: 'Horizontal or wrapped group of action buttons',
+  props: z.object({
+    buttons: z.array(Button.ref),
+    layout: z.enum(['row', 'column']).optional(),
+  }),
+  component: 'Buttons',
+});
+
+export const Slider = defineComponent({
+  name: 'Slider',
+  description: 'Interactive pixel slider for haggling bids, power allocation, or wager gold',
+  props: z.object({
+    name: z.string(),
+    label: z.string(),
+    min: z.number(),
+    max: z.number(),
+    step: z.number().optional(),
+    defaultValue: z.number().optional(),
+  }),
+  component: 'Slider',
+});
+
+export const Toggle = defineComponent({
+  name: 'Toggle',
+  description: 'Interactive pixel ON/OFF switch',
+  props: z.object({
+    name: z.string(),
+    label: z.string(),
+    defaultChecked: z.boolean().optional(),
+  }),
+  component: 'Toggle',
+});
+
+export const Select = defineComponent({
+  name: 'Select',
+  description: 'Interactive pixel option cycler',
+  props: z.object({
+    name: z.string(),
+    label: z.string(),
+    options: z.array(z.string()),
+    defaultIndex: z.number().optional(),
+  }),
+  component: 'Select',
+});
+
+export const Input = defineComponent({
+  name: 'Input',
+  description: 'Interactive canvas text input box (no DOM input)',
+  props: z.object({
+    name: z.string(),
+    label: z.string().optional(),
+    placeholder: z.string().optional(),
+    defaultValue: z.string().optional(),
+  }),
+  component: 'Input',
+});
+
+export const ChoiceList = defineComponent({
+  name: 'ChoiceList',
+  description: 'Selectable RPG dialogue/quest choice menu with optional action trigger',
+  props: z.object({
+    name: z.string(),
+    options: z.array(ChoiceOptionSchema),
+    action: action().optional(),
+  }),
+  component: 'ChoiceList',
+});
+
+export const Card = defineComponent({
+  name: 'Card',
+  description: '9-slice pixel-art bordered RPG panel container',
+  props: z.object({
+    children: z.array(AnyChild),
+    header: z.optional(CardHeader.ref),
+  }),
+  component: 'Card',
+});
+
+export const Stack = defineComponent({
+  name: 'Stack',
+  description: 'Vertical stack layout container',
+  props: z.object({
+    children: z.array(AnyChild),
+    gap: z.number().optional(),
+  }),
+  component: 'Stack',
+});
+
+export const Row = defineComponent({
+  name: 'Row',
+  description: 'Horizontal row layout container',
+  props: z.object({
+    children: z.array(AnyChild),
+    gap: z.number().optional(),
+  }),
+  component: 'Row',
+});
+
+export const Tabs = defineComponent({
+  name: 'Tabs',
+  description: 'Interactive pixel tab switcher',
+  props: z.object({
+    items: z.array(TabItemSchema),
+    defaultTab: z.number().optional(),
+  }),
+  component: 'Tabs',
+});
+
+export const Accordion = defineComponent({
+  name: 'Accordion',
+  description: 'Collapsible pixel lore/stats accordion',
+  props: z.object({
+    items: z.array(AccordionItemSchema),
+  }),
+  component: 'Accordion',
+});
+
+export const arcadeLibrary = createLibrary({
+  root: 'Stack',
+  id: 'openui-arcade',
+  components: [
+    Stack,
+    Row,
+    Card,
+    CardHeader,
+    Tabs,
+    Accordion,
+    Divider,
+    TextContent,
+    Badge,
+    Tag,
+    Callout,
+    StatCard,
+    ProgressBar,
+    Gauge,
+    Table,
+    BarChart,
+    LineChart,
+    RadarChart,
+    Button,
+    Buttons,
+    Slider,
+    Toggle,
+    Select,
+    Input,
+    ChoiceList,
+  ],
+  actions: [GameAction],
+  componentGroups: [
+    {
+      name: 'Layout',
+      components: ['Stack', 'Row', 'Card', 'CardHeader', 'Tabs', 'Accordion', 'Divider'],
+    },
+    {
+      name: 'Display & RPG Telemetry',
+      components: ['TextContent', 'Badge', 'Tag', 'Callout', 'StatCard', 'ProgressBar', 'Gauge'],
+    },
+    {
+      name: 'Data Visualization',
+      components: ['Table', 'BarChart', 'LineChart', 'RadarChart'],
+    },
+    {
+      name: 'Interactive Controls',
+      components: ['Button', 'Buttons', 'Slider', 'Toggle', 'Select', 'Input', 'ChoiceList'],
+    },
+  ],
+});
+
+export const arcadeJSONSchema = arcadeLibrary.toJSONSchema();
+
+export function generateArcadeSystemPrompt(): string {
+  const baseSpec = arcadeLibrary.toSpec();
+  return generateSystemPrompt({
+    library: {
+      ...baseSpec,
+      schema: arcadeJSONSchema,
+    },
+    promptOptions: {
+      toolCalls: false,
+      bindings: false,
+      builtinFunctions: false,
+      preamble: [
+        'You are the diegetic UI engine for SILICON DUNGEON, an HTML5 Canvas 2D pixel-art RPG.',
+        'Respond ONLY in valid OpenUI Lang statements (no markdown fences, no prose outside OpenUI Lang).',
+        'Every statement has the form `id = ComponentName(arg1, arg2, ...)` using positional arguments in the exact signature order.',
+        'Always define `root = Stack([...])` (or `root = Card(...)`) so the Canvas Renderer can stream the RPG HUD live.',
+        'Keep text punchy and arcade-sized (short labels, crisp numbers, meaningful interactive buttons using @GameAction("verb", "target", "payload")).',
+      ].join('\n'),
+      examples: [
+        [
+          'root = Stack([heroCard, actionRow])',
+          'heroCard = Card([hdr, hpBar, stats], hdr)',
+          'hdr = CardHeader("GOBLIN BAZAAR", "Floor 2 Merchant", "LIVE")',
+          'hpBar = ProgressBar("HP", 82, 100, 10, "success", true)',
+          'stats = Row([s1, s2], 8)',
+          's1 = StatCard("GOLD", "145g", "+25g", "accent")',
+          's2 = StatCard("TRUST", "74%", "Jev Score", "info")',
+          'actionRow = Buttons([b1, b2], "row")',
+          'b1 = Button("BUY POTION (30g)", @GameAction("buy", "potion", "30"), "primary")',
+          'b2 = Button("HAGGLE", @GameAction("haggle", "merchant", "bid"), "secondary")',
+        ].join('\n'),
+      ],
+    },
+  });
+}
