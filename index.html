@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OPENUI ARCADE — Burn The Chatbox: Silicon Dungeon</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=JetBrains+Mono:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="flame">🔥</span>
+          <div class="brand-text">
+            <strong>OPENUI ARCADE</strong>
+            <span>CANVAS 2D RENDERER × JEV SYSTEM-1</span>
+          </div>
+        </div>
+
+        <nav class="encounter-nav" id="encounter-nav" aria-label="Encounters">
+          <button data-encounter="explore" class="nav-btn active">1. DUNGEON</button>
+          <button data-encounter="merchant" class="nav-btn">2. GOBLIN SHOP</button>
+          <button data-encounter="dragon" class="nav-btn">3. GLITCH DRAGON</button>
+          <button data-encounter="oracle" class="nav-btn">4. GUILD ORACLE</button>
+          <button data-encounter="playground" class="nav-btn">5. PLAYGROUND</button>
+        </nav>
+
+        <div class="controls">
+          <select id="theme-select" aria-label="Canvas Theme">
+            <option value="rpg16">16-Bit RPG</option>
+            <option value="crt">Cyberpunk CRT</option>
+            <option value="dmg">Pocket DMG</option>
+            <option value="nes">Classic 8-Bit</option>
+          </select>
+          <button id="crt-toggle" class="tool-btn active" title="Toggle CRT Scanlines">CRT</button>
+          <button id="audio-toggle" class="tool-btn" title="Toggle 8-Bit Audio">SFX ON</button>
+          <button id="inspector-toggle" class="tool-btn active" title="Toggle Inspector Drawer">INSPECTOR</button>
+          <span id="mode-pill" class="mode-pill replay">REPLAY MODE</span>
+        </div>
+      </header>
+
+      <main class="cabinet">
+        <section class="stage-wrap">
+          <canvas id="arcade-canvas" tabindex="0"></canvas>
+          <div class="stage-hint" id="stage-hint">
+            WASD / Arrows: Move • E / Space: Engage NPC • Tab / Arrows / Enter: Navigate Canvas UI • Wheel: Scroll
+          </div>
+        </section>
+
+        <aside class="inspector" id="inspector">
+          <div class="inspector-section">
+            <div class="section-head">
+              <h3>JEV SYSTEM-1 DIRECTOR</h3>
+              <span id="jev-latency" class="latency-badge">-- ms</span>
+            </div>
+            <div id="jev-summary" class="jev-summary">
+              Walk up to an NPC or pick an encounter to trigger Jev structured decisions.
+            </div>
+            <div id="jev-telemetry" class="jev-telemetry"></div>
+          </div>
+
+          <div class="inspector-section stream-section">
+            <div class="section-head">
+              <h3>OPENUI LANG STREAM</h3>
+              <span id="parse-badge" class="parse-badge ok">READY</span>
+            </div>
+            <pre id="openui-stream-code" class="stream-code"></pre>
+          </div>
+
+          <div class="inspector-section playground-section hidden" id="playground-panel">
+            <div class="section-head">
+              <h3>LIVE OPENUI PLAYGROUND</h3>
+              <select id="playground-preset"></select>
+            </div>
+            <textarea id="playground-input" spellcheck="false"></textarea>
+            <div class="playground-actions">
+              <button id="playground-stream-btn" class="action-btn primary">STREAM TO CANVAS</button>
+              <button id="playground-instant-btn" class="action-btn">INSTANT RENDER</button>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
