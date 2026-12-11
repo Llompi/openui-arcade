@@ -1,33 +1,39 @@
-# 🔥 OPENUI ARCADE — Burn The Chatbox: Silicon Dungeon
+# 🔥 OPENUI ARCADE — Burn The Chatbox (`SILICON GAMBIT`)
 
-**A native HTML5 Canvas 2D pixel-art renderer for OpenUI Lang (`@openuidev/lang-core`) paired with TypeSafe Jev System-1 game AI.**  
+**A native HTML5 Canvas 2D pixel-art renderer (`OpenUICanvasRenderer`) for OpenUI Lang (`@openuidev/lang-core`) — with zero DOM UI inside the game canvas — demonstrated by a 5-floor tactical dice roguelike driven by TypeSafe Jev System-1 (`~typesafe/jev-latest`).**  
 Built for **burnthechat.com** — **Renderer (Firestarter) Track**.
 
-> **Zero DOM UI inside the game viewport.** Every RPG panel, 9-slice window, segmented HP bar, radial threat gauge, radar/line/bar chart, tabbed quest board, slider, toggle, text input, and button streams progressively from OpenUI Lang directly onto a 60fps `<canvas>` with CRT scanlines, 8-bit Web Audio chiptune blips, and keyboard/mouse/gamepad navigation.
+![Desktop SILICON GAMBIT Combat & Live OpenUI Lang Inspector](docs/screenshots/desktop-silicon-gambit.png)
 
 ---
 
-## Why Burn The Chatbox in Video Games?
+## Why Render OpenUI Lang Directly on Canvas 2D?
 
-In modern games, slapping a translucent chat sidebar over a pixel-art dungeon shatters immersion. **OpenUI Arcade** replaces the chatbox with **diegetic, native Canvas 2D interfaces**:
-
-1. **System-1 Decision Engine (Jev via OpenRouter):** Fast, typed `choice`, `score`, and `noul` evaluations (`~typesafe/jev-latest` on `/api/alpha/decisions`, ~290ms) return calibrated probabilities for NPC mood, counter-attack risk, and loot/omen alignment.
-2. **System-2 Generative UI (`@openuidev/lang-core`):** An LLM (or offline streaming replay) streams compact OpenUI Lang statements, which `OpenUICanvasRenderer` parses progressively via `createStreamingParser` and renders directly onto HTML5 Canvas 2D.
+Most AI game prototypes overlay a translucent React chat sidebar on top of a game canvas. `OpenUICanvasRenderer` renders **31 OpenUI components** directly onto HTML5 `<canvas>` with measured box layout, responsive grids, 9-slice RPG borders, CRT scanlines, 8-bit Web Audio synthesis, and unified pointer / touch / keyboard / Gamepad hit-testing.
 
 ```mermaid
 flowchart LR
-  Player["Player Input (WASD / Mouse / Gamepad)"] --> Engine["ArcadeEngine (60fps Dungeon Loop)"]
-  Engine -->|"State + Typed Questions"| Jev["TypeSafe Jev (~typesafe/jev-latest)\nPOST openrouter.ai/api/alpha/decisions"]
-  Jev -->|"Choice / Score / Noul + Probabilities"| LLM["OpenRouter LLM Stream\nPOST openrouter.ai/api/v1/chat/completions"]
-  LLM -->|"Streaming OpenUI Lang Tokens"| Parser["@openuidev/lang-core\ncreateStreamingParser"]
-  Parser -->|"ElementNode Tree"| Canvas["OpenUICanvasRenderer\n9-Slice Frames + Charts + HitBoxes"]
-  Canvas -->|"8-Bit Token Blips"| Audio["ArcadeAudio (Web Audio API)"]
+  Player["Player Input (Touch / Mouse / Keyboard / Gamepad)"] --> Engine["ArcadeEngine & SILICON GAMBIT"]
+  Engine -->|"Run State + Typed Questions"| Jev["TypeSafe Jev (~typesafe/jev-latest)\nPOST openrouter.ai/api/alpha/decisions"]
+  Jev -->|"Choice / Score / Odds + Counters"| Lang["OpenUI Lang Generator\n(@openuidev/lang-core)"]
+  Lang -->|"ElementNode Tree (Zero DOM)"| Canvas["OpenUICanvasRenderer\n31 Canvas 2D Components"]
+  Canvas -->|"Audio & Events"| Audio["ArcadeAudio (Web Audio API)"]
   Canvas -->|"@GameAction(verb, target, payload)"| Engine
 ```
 
 ---
 
+## Showcase Screenshots
+
+| Live Widget Deck (All 6 Game Widgets Side-by-Side) | Mobile Combat (`390x700`, Zero Scroll) | Turn-2 `SPIKE COUNTER` Alert |
+|---|---|---|
+| ![Widget Deck Showcase](docs/screenshots/widget-deck.png) | ![Mobile Combat Slots](docs/screenshots/mobile-combat-slots.png) | ![Turn 2 Spike Counter](docs/screenshots/mobile-spike-counter.png) |
+
+---
+
 ## Embed `OpenUICanvasRenderer` in Any HTML5 Canvas Game
+
+`src/renderer/` is decoupled from the game demo and exports the library, Zod component schema (`arcadeLibrary`), parser integration, audio synthesizer, and 4 built-in themes (`rpg16`, `crt`, `dmg`, `nes`):
 
 ```ts
 import { OpenUICanvasRenderer, arcadeAudio } from './src/renderer/index.ts';
@@ -36,7 +42,7 @@ const renderer = new OpenUICanvasRenderer({
   theme: 'rpg16', // 'rpg16' | 'crt' | 'dmg' | 'nes'
   crt: true,
   onAction: (event) => {
-    console.log('GameAction:', event.params.verb, event.params.target, event.formState);
+    console.log('GameAction:', event.params.verb, event.params.target, event.params.payload);
   },
   onAudioEvent: (kind) => {
     if (kind === 'blip') arcadeAudio.playTokenBlip();
@@ -44,33 +50,39 @@ const renderer = new OpenUICanvasRenderer({
   },
 });
 
-// Stream chunks from an LLM or replay:
-renderer.appendChunk('root = Stack([card, btns])\n', false);
-renderer.appendChunk('card = Card([hdr, hp], hdr)\n', false);
-renderer.appendChunk('hdr = CardHeader("BOSS", "Phase 1", "LIVE")\n', false);
-renderer.appendChunk('hp = ProgressBar("HP", 75, 100, 10, "danger", true)\n', false);
-renderer.appendChunk('btns = Buttons([Button("STRIKE", @GameAction("strike", "boss", "fire"), "primary")], "row")\n', true);
+renderer.appendChunk('root = Stack([hdr, hp], 8)\n', false);
+renderer.appendChunk('hdr = CardHeader("VOLT SENTINEL", "Turn 2", "F1/5")\n', false);
+renderer.appendChunk('hp = ProgressBar("ENEMY HP", 21, 35, 10, "danger", true)\n', true);
 
-// Inside your requestAnimationFrame loop:
-renderer.render(ctx, { x: 40, y: 40, w: 680, h: 480 }, performance.now());
+// Call inside requestAnimationFrame:
+renderer.render(ctx, { x: 16, y: 16, w: 680, h: 480 }, performance.now());
 ```
 
 ---
 
-## OpenUI Component Coverage (25 Components + Custom `@GameAction`)
+## OpenUI Component Coverage (31 Native Canvas 2D Components)
 
 | Category | Components | Native Canvas 2D Features |
 |---|---|---|
-| **Layout** | `Stack`, `Row`, `Card`, `CardHeader`, `Tabs`, `Accordion`, `Divider` | Measured box layout, responsive column wrapping, 9-slice RPG borders, scrollable clipping, interactive tab & accordion state |
-| **Display & Telemetry** | `TextContent`, `Badge`, `Tag`, `Callout`, `StatCard`, `ProgressBar`, `Gauge` | Word-wrapped pixel text, tone-colored badges, segmented RPG meters, animated semicircular radial gauge with ticks & needle |
-| **Data Visualization** | `Table`, `BarChart`, `LineChart`, `RadarChart` | Zebra-striped pixel tables, grouped bars with legends, progressive line telemetry, multi-ring spider radar |
-| **Interactive Controls** | `Button`, `Buttons`, `Slider`, `Toggle`, `Select`, `Input`, `ChoiceList` | Full `<canvas>` hit-testing (pointer, Tab/Arrows/Enter, Gamepad API), canvas-only text entry, `@GameAction` AST/ActionPlan extraction |
+| **Layout (7)** | `Stack`, `Row`, `Card`, `CardHeader`, `Tabs`, `Accordion`, `Divider` | Measured flow layout, responsive desktop/mobile columns, 9-slice RPG borders, scrollable viewport clipping |
+| **Display & Charts (11)** | `TextContent`, `Badge`, `Tag`, `Callout`, `StatCard`, `ProgressBar`, `Gauge`, `Table`, `BarChart`, `LineChart`, `RadarChart` | Pixel word-wrapping, tone pills, segmented bars, radial needle gauge, zebra tables, multi-series charts |
+| **Controls (7)** | `Button`, `Buttons`, `Slider`, `Toggle`, `Select`, `Input`, `ChoiceList` | Full `<canvas>` hit-testing (`mouse`, `touch`, `Tab/Arrows/Enter`, Gamepad API), native `<canvas>` text entry, `@GameAction` dispatch |
+| **Game & Chance Widgets (6)** | `SlotBoard`, `ChamberRack`, `TarotHand`, `DiceTray`, `CoinFlip`, `SkullTrack` | Dynamic playable vs locked die sockets with live outcome pills, Live/Blank cylinder telemetry, upright/reversed Tarot cards, multi-die `d6`/`d8`/`d10` pools, Edge coins, Skull escalation |
 
 ---
 
-## Running Locally
+## `SILICON GAMBIT` Gameplay & Jev-on-Jev Adaptation
 
-### 1. Install & Run (Works Immediately in Offline Streaming Replay Mode)
+1. **Draft an Opening Pact (Turn 1):** Pick **Solar Ember** (Attack + shell peek), **Iron Fortress** (Defense `[<=5]` + `+6 Max HP`), or **Loaded Pip** (First die `+2`).
+2. **Tactical Dice-Slot Combat (Floors 1, 3, 5):** Roll dice into competing sockets (`FIREBRAND`, `BUCKLER`, `COIN AMP`, reusable `JAM / BREAK [>=5]`, unlockable `DRAIN FANG [ODD]`) while reading enemy stances (`SPIKE COUNTER` reflection, `SHIELD BREACH`, `MIRROR CORE`) and cylinder counts.
+3. **Branching Crossroads (Floors 2 & 4):** Choose between **Dealer's Shell Table**, **Arcana Shrine** (upright vs cursed reversed Tarot), **Goblin Coin Booth**, **Blood Skull Gate** (`-6 Max HP` for `+65g` & Cursed `d10`), or **Cursed Chest Vault** (`Vault Mimic` + Relic drop).
+4. **Recursive Jev Adaptation:** On Floor 4, Jev evaluates your slot bias, greed, and skulls (`~typesafe/jev-latest` measured live at `179ms`, `$0.000022`/decision in proxy mode, or offline deterministic fallback when running purely static) and mutates **Glitch Wyrm** (`Anti-Even Firewall`, `Siphon Matrix`, or `Loaded Barrel`).
+
+---
+
+## Quick Start
+
+### Offline / Static Frontend (Works Immediately with No API Key)
 
 ```bash
 npm install
@@ -79,32 +91,39 @@ npm test
 npm run dev
 ```
 
-Open `http://localhost:5173`. All 3 RPG encounters (**Goblin Black-Market**, **Glitch Dragon Boss Fight**, **Guild Oracle**) and the **Live OpenUI Playground** work out of the box with character-by-character streaming replays and simulated Jev telemetry.
+Open `http://localhost:5173`. The full game and `WIDGET DECK` playground run locally with `OFFLINE JEV`. Because `npm run build` outputs a standalone static bundle in `dist/`, the app can be hosted directly on Vercel, Cloudflare Pages, Netlify, or GitHub Pages.
 
-### 2. Enable Live OpenRouter Mode (Jev + Streaming LLM)
-
-Start the API proxy alongside Vite:
+### Live OpenRouter Mode (Jev System-1 Decisions + Streaming OpenUI)
 
 ```bash
 # Terminal 1 (API server on 127.0.0.1:3456)
 npm run dev:server
 
-# Terminal 2 (Vite frontend on localhost:5173 with /api proxy)
+# Terminal 2 (Vite frontend on 5173 with /api proxy)
 npm run dev
 ```
 
-Provide your OpenRouter key via `OPENROUTER_API_KEY` or `~/.openui-arcade/openrouter-key.txt` (re-read per request — no restart required). The top-right status pill automatically flips from **REPLAY MODE** to **LIVE OPENROUTER**.
+Set `OPENROUTER_API_KEY` or place your key in `~/.openui-arcade/openrouter-key.txt` (read per request; never committed to git). When active, the status badge switches from **OFFLINE JEV** to **LIVE OPENROUTER**.
 
 ---
 
-## burnthechat.com Submission Checklist (Firestarter / Renderer Track)
+## Measured Verification (`npm test` / `npm run build`)
 
-- [x] **Track:** Renderer (Firestarter) — renders OpenUI Lang natively onto HTML5 `<canvas>` (zero DOM UI elements inside the game viewport).
-- [x] **Install steps & working example:** Provided above + `npm run dev` launches both playable RPG and interactive OpenUI Lang Playground.
-- [x] **OpenUI does real work:** `@openuidev/lang-core` `createLibrary` + `createStreamingParser` + `generateSystemPrompt` power every encounter HUD and playground stream.
-- [ ] **Record ~60s demo video:**
-  1. Walk the pixel Hero across the Dungeon Arena (WASD) to the Goblin Merchant and press `Space`.
-  2. Switch themes live (`16-Bit RPG` → `Cyberpunk CRT` → `Pocket DMG`) while OpenUI streams the shop HUD & haggle slider.
-  3. Jump to the Glitch Dragon Boss Fight, inspect Jev System-1 probability bars in the drawer, click **ANALYZE**, and watch the Canvas `RadarChart`, `LineChart`, and `Gauge` animate onto the screen.
-  4. Open the **Playground** tab, edit OpenUI Lang live, and click **STREAM TO CANVAS**.
-- [ ] **Post on X / LinkedIn:** Tag `@openuidev` with the demo clip and repo link, then submit on `burnthechat.com`.
+- `npm run typecheck`: `tsc --noEmit` passes with `0` errors.
+- `npx vitest run`: `15` test files, `141` tests passing — including a 240-run (`60 seeds × 4 bots`) balance & anti-smash suite (`gambit-balance.test.ts`), widget viewport invariants (`fate-widgets.test.ts`, `visual-invariants.test.ts`), and the comment/catch quality guard (`quality-guard.test.ts`).
+- `npm run build`: transforms `90` modules into `dist/` via Vite (`tsc --noEmit && vite build`).
+
+---
+
+## Demo Recording Shot List (~60s for `burnthechat.com`)
+
+1. **0–12s (`PLAY` Opener -> Combat):** Start `SILICON GAMBIT`, pick a Tarot card, select different dice in `ROLLED DICE POOL`, and show how `SlotBoard` dynamically lights up playable sockets with live damage/shield pills while `OPENUI LANG STREAM` updates live beside the canvas.
+2. **12–28s (Stances & Crossroads):** Hit `END TURN` into Turn 2 `SPIKE COUNTER`, show the red `! HIT (-8HP)` warning and break it with `[>=5] JAM / BREAK`, then enter Floor 2's **Dealer Shell Table** / **Arcana Shrine**.
+3. **28–42s (`WIDGET DECK` Live Edit + Themes):** Click `WIDGET DECK` to show all 6 custom game widgets side-by-side, edit the header text in `LIVE OPENUI PLAYGROUND`, click `STREAM TO CANVAS`, and cycle themes (`16-Bit RPG` → `Cyberpunk CRT` → `Pocket DMG`).
+4. **42–60s (`JEV SYSTEM-1 DIRECTOR`):** Show live Jev probability bars (`mutation`, `escalation`, `reverse_next`) alongside Floor 4 `JEV BOSS ADAPTATION`.
+
+---
+
+## License
+
+[MIT](LICENSE)

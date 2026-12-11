@@ -270,7 +270,7 @@ function slotFormulaLabel(slot: GambitSlot, state: GambitRunState): string {
   const fireBonus = (state.relics.includes('solar_ember') ? 2 : 0) + state.skulls * 2;
   switch (slot.id) {
     case 'firebrand':
-      return `x+${4 + fireBonus} (EVEN 2x)`;
+      return `x+${4 + fireBonus} (EVEN:2x+3)`;
     case 'buckler':
       return 'x+4 SHIELD';
     case 'coin_amp':
@@ -296,7 +296,7 @@ function slotLivePill(slot: GambitSlot, state: GambitRunState, selectedDie: Gamb
       return `> +${eff + 4} SHIELD`;
     case 'coin_amp': {
       const spark = state.curses.includes('Tails hits -4 HP') ? 7 : 5;
-      return `> FLIP 2x (-${spark}HP)`;
+      return `> FLIP 2x (TAILS -${spark})`;
     }
     case 'jam':
       return `> BREAK & JAM ${eff}`;
@@ -388,6 +388,7 @@ function rollCombatPool(state: GambitRunState): string {
 
 function enterCombatNode(state: GambitRunState, kind: 'combat' | 'mimic' | 'boss'): void {
   state.phase = 'combat';
+  state.unlockToast = null;
   state.shield = 0;
   state.coinAmpActive = false;
   state.enemyTurn = 1;
@@ -1280,12 +1281,15 @@ function esc(value: string): string {
 
 export function buildGambitOpenUI(state: GambitRunState): string {
   if (state.phase === 'autopsy') {
-    const title = state.won ? 'SILICON WYRM VANQUISHED!' : 'RUN ENDED IN SILICON';
+    const title = state.won ? 'GLITCH WYRM VANQUISHED!' : 'SILICON GAMBIT OVER';
+    const mutList: string[] = [...state.activeJevMutations];
+    if (state.bossMutator !== 'none') mutList.push(state.bossMutator);
+    const countersLabel = mutList.length > 0 ? mutList.join(', ') : `${state.jevMutationsTriggered}`;
     const summaryRows = [
       `{stat: "Floor Reached", val: "${state.floor}/${state.maxFloors}"}`,
       `{stat: "Turns Taken", val: "${state.turns}"}`,
       `{stat: "Final Gold", val: "${state.gold}g"}`,
-      `{stat: "Jev Mutations", val: "${state.jevMutationsTriggered}"}`,
+      `{stat: "Jev Counters", val: "${esc(countersLabel)}"}`,
     ];
     return [
       'root = Stack([endHdr, statusCall, sumTable, newBtn], 10)',

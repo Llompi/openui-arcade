@@ -2,6 +2,7 @@
   "name": "openui-arcade",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Native HTML5 Canvas 2D pixel-art renderer for OpenUI Lang with TypeSafe Jev System-1 game director",
   "scripts": {

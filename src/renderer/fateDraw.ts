@@ -72,6 +72,13 @@ function drawTarotEmblem(
     ctx.fillRect(cx - 1, cy + 7, 2, 3);
     ctx.fillRect(cx - 10, cy - 1, 3, 2);
     ctx.fillRect(cx + 7, cy - 1, 3, 2);
+  } else if (key.includes('buckler') || key.includes('fortress') || key.includes('shield')) {
+    ctx.fillRect(cx - 6, cy - 8, 12, 9);
+    ctx.fillRect(cx - 4, cy + 1, 8, 4);
+    ctx.fillRect(cx - 2, cy + 5, 4, 3);
+    ctx.fillStyle = '#090b16';
+    ctx.fillRect(cx - 1, cy - 5, 2, 8);
+    ctx.fillRect(cx - 3, cy - 3, 6, 2);
   } else if (key.includes('moon') || key.includes('shadow')) {
     ctx.fillRect(cx - 5, cy - 7, 8, 14);
     ctx.fillStyle = '#090b16';
@@ -515,7 +522,7 @@ export function drawDiceTray(
               ? theme.borderHighlight
               : theme.info;
     ctx.save();
-    if (die.used) ctx.globalAlpha = 0.58;
+    if (die.used) ctx.globalAlpha = 0.68;
     drawNineSliceFrame(ctx, dieRect, theme, {
       bg: die.cursed ? '#220b1e' : die.locked || isSel ? '#241e09' : theme.panelBg,
       borderColor: border,
@@ -555,7 +562,7 @@ export function drawDiceTray(
       dx + dieSize / 2,
       dy + dieSize + 2,
       dieSize + 4,
-      die.used ? theme.textMuted : isSel || die.locked ? theme.accent : die.cursed ? theme.danger : theme.textMuted,
+      die.used ? theme.text : isSel || die.locked ? theme.accent : die.cursed ? theme.danger : theme.textMuted,
       6,
       6,
       theme.fontFamily,
@@ -1080,7 +1087,14 @@ export function drawSlotBoard(
 
     if (playable) {
       const pillRect: Rect = { x: sx + 6, y: sy + 39, w: slotW - 12, h: 16 };
-      ctx.fillStyle = slot.tone === 'danger' ? theme.warning : theme.accent;
+      const pillBg =
+        slot.tone === 'danger'
+          ? theme.warning
+          : theme.id === 'crt'
+            ? theme.borderHighlight
+            : theme.accent;
+      const pillFg = theme.id === 'nes' ? '#fcfcfc' : '#090b16';
+      ctx.fillStyle = pillBg;
       ctx.fillRect(pillRect.x, pillRect.y, pillRect.w, pillRect.h);
       drawFittedPixelText(
         ctx,
@@ -1088,7 +1102,7 @@ export function drawSlotBoard(
         pillRect.x + pillRect.w / 2,
         pillRect.y + 4,
         pillRect.w - 8,
-        theme.accentText,
+        pillFg,
         7,
         6,
         theme.fontFamily,
@@ -1209,7 +1223,7 @@ export function drawChamberRack(
   }
 
   const summary = props.nextPeek
-    ? `PEEK: ${props.nextPeek.toUpperCase()} NEXT!`
+    ? `PEEK: ${props.nextPeek.toUpperCase()} (${liveCount}L/${blankCount}B)`
     : `${liveCount} LIVE • ${blankCount} BLANK`;
   const textX = Math.min(rect.x + rect.w - 10, sx + 4);
   const availSummaryW = Math.max(40, rect.x + rect.w - 10 - textX);

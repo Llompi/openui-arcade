@@ -336,13 +336,15 @@ const ARCADE_SHOP_CONTROLS = [
 ].join('\n');
 
 const FATE_DECK_SHOWCASE = [
-  'root = Stack([heroCard, fateRow], 10)',
-  'heroCard = Card([rack, slots, tarot, dice, coins, skulls], hdr)',
+  'root = Stack([heroCard, fateRow], 8)',
+  'heroCard = Card([rack, slots, midGrid, botGrid], hdr)',
   'hdr = CardHeader("SILICON GAMBIT DECK", "All 6 Native Fate & Gambit Widgets", "DECK")',
   'rack = ChamberRack(2, 1, "live", 14, "ENEMY CHAMBER", "Jam [>=5] ejects a Live shell before firing")',
-  'slots = SlotBoard([{id: "fire", name: "FIREBRAND", rule: "[ANY]", formula: "x+4 (EVEN 2x)", pill: "> HIT 11 DMG", highlighted: true, tone: "warning", action: @GameAction("slot_use", "fire", "0")}, {id: "buckler", name: "BUCKLER", rule: "[<=4]", formula: "x+4 SHIELD", pill: "> +8 SHIELD", highlighted: true, tone: "info", action: @GameAction("slot_use", "buckler", "0")}, {id: "coin", name: "COIN AMP", rule: "[ANY]", formula: "FLIP 2x NEXT", pill: "> FLIP 2x (-5HP)", highlighted: true, tone: "accent", action: @GameAction("slot_use", "coin", "0")}, {id: "jam", name: "JAM / BREAK", rule: "[>=5]", formula: "SHATTER & JAM", locked: false, tone: "danger", action: @GameAction("slot_use", "jam", "0")}], "EQUIPMENT SLOTS", "SELECTED: d8=4")',
+  'slots = SlotBoard([{id: "fire", name: "FIREBRAND", rule: "[ANY]", formula: "x+4 (EVEN:2x+3)", pill: "> HIT 11 DMG", highlighted: true, tone: "warning", action: @GameAction("slot_use", "fire", "0")}, {id: "buckler", name: "BUCKLER", rule: "[<=4]", formula: "x+4 SHIELD", pill: "> +8 SHIELD", highlighted: true, tone: "info", action: @GameAction("slot_use", "buckler", "0")}, {id: "coin", name: "COIN AMP", rule: "[ANY]", formula: "FLIP 2x NEXT", pill: "> FLIP 2x (TAILS -5)", highlighted: true, tone: "accent", action: @GameAction("slot_use", "coin", "0")}, {id: "jam", name: "JAM / BREAK", rule: "[>=5]", formula: "SHATTER & JAM", locked: false, tone: "danger", action: @GameAction("slot_use", "jam", "0")}], "EQUIPMENT SLOTS", "SELECTED: d8=4")',
+  'midGrid = Row([tarot, dice], 8)',
   'tarot = TarotHand([{id: "sun", numeral: "XIX", name: "THE SUN", effect: "+40% Fire DMG & +100g", tone: "warning", reversed: false, action: @GameAction("tarot_pick", "sun", "upright")}, {id: "death", numeral: "XIII", name: "DEATH", effect: "+2 Skulls & +220g", curse: "-16 HP Blood Toll", tone: "danger", reversed: true, action: @GameAction("tarot_pick", "death", "reversed")}], "ARCANA SPREAD")',
   'dice = DiceTray([{sides: 8, value: 4, used: false}, {sides: 8, value: 5, used: false}, {sides: 10, value: 9, used: true, cursed: true}], null, "ROLLED DICE POOL", null, "Tap an unused die to switch selection", 0)',
+  'botGrid = Row([coins, skulls], 8)',
   'coins = CoinFlip([{face: "heads", label: "CROWN"}, {face: "edge", label: "GLITCH!"}], "BLACK MARKET WAGER", "+110g Edge Miracle", "-15g Tails", 2, @GameAction("coin_flip", "merchant", "wager"))',
   'skulls = SkullTrack(2, 5, "SKULL CHECKPOINT 2/5", "Reversed Arcana & Cursed d10 active", @GameAction("skull_push", "skull", "push"), @GameAction("skull_cashout", "skull", "cashout"))',
   'fateRow = Buttons([leaveBtn], "row")',

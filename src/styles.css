@@ -337,6 +337,10 @@ select {
   min-height: 0;
 }
 
+.stream-section.hidden {
+  display: none;
+}
+
 .section-head {
   display: flex;
   align-items: center;
@@ -434,8 +438,8 @@ select {
 }
 
 .playground-section {
-  height: 250px;
-  flex-shrink: 0;
+  flex: 1;
+  min-height: 240px;
 }
 
 .playground-section.hidden {

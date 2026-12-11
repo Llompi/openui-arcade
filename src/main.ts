@@ -39,6 +39,7 @@ const parseBadgeEl = document.getElementById('parse-badge') as HTMLElement;
 const streamCodeEl = document.getElementById('openui-stream-code') as HTMLElement;
 
 const playgroundPanel = document.getElementById('playground-panel') as HTMLElement;
+const streamSectionEl = document.querySelector('.stream-section') as HTMLElement | null;
 const playgroundPreset = document.getElementById('playground-preset') as HTMLSelectElement;
 const playgroundInput = document.getElementById('playground-input') as HTMLTextAreaElement;
 const playgroundStreamBtn = document.getElementById('playground-stream-btn') as HTMLButtonElement;
@@ -66,7 +67,7 @@ function renderJevTelemetry(jev: JevDecisionResult | null): void {
   if (!jev) {
     jevLatencyEl.textContent = '-- ms';
     jevSummaryEl.textContent =
-      'Walk up to an NPC or pick an encounter to trigger Jev System-1 structured decisions.';
+      'Tap cards or slots in PLAY to watch Jev System-1 adapt to your build.';
     jevTelemetryEl.innerHTML = '';
     return;
   }
@@ -93,7 +94,7 @@ function renderJevTelemetry(jev: JevDecisionResult | null): void {
     } else {
       const p = ans.noul ?? 0;
       pct = Math.round(p * 100);
-      headline = `${qid} (noul): ${pct}%`;
+      headline = `${qid} (odds): ${pct}%`;
     }
 
     const head = document.createElement('div');
@@ -149,6 +150,7 @@ const engine = new ArcadeEngine({
       btn.classList.toggle('active', btn.dataset.encounter === encounter);
     }
     playgroundPanel.classList.toggle('hidden', encounter !== 'playground');
+    if (streamSectionEl) streamSectionEl.classList.toggle('hidden', encounter === 'playground');
     updateTouchControlsVisibility(encounter);
   },
   onNearbyChange(nearby) {
@@ -186,7 +188,7 @@ const engine = new ArcadeEngine({
   onJevUpdate: renderJevTelemetry,
   onStreamUpdate: renderStreamStatus,
   onStatusChange(liveReady) {
-    modePill.textContent = liveReady ? 'LIVE OPENROUTER' : 'REPLAY MODE';
+    modePill.textContent = liveReady ? 'LIVE OPENROUTER' : 'OFFLINE JEV';
     modePill.className = `mode-pill ${liveReady ? 'live' : 'replay'}`;
   },
 });

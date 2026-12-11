@@ -275,11 +275,17 @@ export class ArcadeEngine {
       this.callbacks.onJevUpdate?.({
         model: 'typesafe-jev-system-1',
         latencyMs: 18,
-        mode: this.liveAvailable && !this.forceReplay ? 'live' : 'replay',
-        summary: `Floor ${this.gambit.floor}/${this.gambit.maxFloors} • Phase ${this.gambit.phase.toUpperCase()} • ${this.gambit.jevMutationsTriggered} Mutations`,
+        mode: 'replay',
+        summary:
+          this.liveAvailable && !this.forceReplay
+            ? `Floor ${this.gambit.floor}/${this.gambit.maxFloors} • Querying live Jev...`
+            : `Floor ${this.gambit.floor}/${this.gambit.maxFloors} • Phase ${this.gambit.phase.toUpperCase()} • ${this.gambit.jevMutationsTriggered} Mutations`,
         answers: offlineJev,
       });
       this.callbacks.onStreamUpdate?.(src, false, parseRes, this.latestErrors);
+      if (this.liveAvailable && !this.forceReplay) {
+        void this.refreshGambitJevInBackground(actionVerb);
+      }
       return;
     }
     if (
@@ -612,9 +618,12 @@ export class ArcadeEngine {
         }
         const jevSummary: JevDecisionResult = {
           model: 'typesafe-jev-system-1',
-          latencyMs: this.liveAvailable && !this.forceReplay ? 0 : 18,
-          mode: this.liveAvailable && !this.forceReplay ? 'live' : 'replay',
-          summary: `Floor ${this.gambit.floor}/${this.gambit.maxFloors} • ${this.gambit.activeJevMutations.length} Jev Counter(s) Active`,
+          latencyMs: 18,
+          mode: 'replay',
+          summary:
+            this.liveAvailable && !this.forceReplay && verb !== 'dice_select'
+              ? `Floor ${this.gambit.floor}/${this.gambit.maxFloors} • Querying live Jev...`
+              : `Floor ${this.gambit.floor}/${this.gambit.maxFloors} • ${this.gambit.activeJevMutations.length} Jev Counter(s) Active`,
           answers: synthesizeOfflineGambitJev(this.gambit),
         };
         this.callbacks.onJevUpdate?.(jevSummary);
@@ -771,7 +780,19 @@ export class ArcadeEngine {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!jevRes.ok || this.activeEncounter !== 'run') return;
+      if (!jevRes.ok) {
+        if (this.activeEncounter === 'run') {
+          this.callbacks.onJevUpdate?.({
+            model: 'typesafe-jev-system-1',
+            latencyMs: 18,
+            mode: 'replay',
+            summary: `Offline Jev fallback (HTTP ${jevRes.status})`,
+            answers: synthesizeOfflineGambitJev(this.gambit),
+          });
+        }
+        return;
+      }
+      if (this.activeEncounter !== 'run') return;
       const jevData = (await jevRes.json()) as {
         model: string;
         latencyMs: number;
@@ -787,7 +808,16 @@ export class ArcadeEngine {
         answers: jevData.answers,
       });
     } catch (err) {
-      console.debug('Background Gambit Jev skipped:', err);
+      if (this.activeEncounter === 'run') {
+        const msg = err instanceof Error ? err.message : 'network error';
+        this.callbacks.onJevUpdate?.({
+          model: 'typesafe-jev-system-1',
+          latencyMs: 18,
+          mode: 'replay',
+          summary: `Offline Jev fallback (${msg})`,
+          answers: synthesizeOfflineGambitJev(this.gambit),
+        });
+      }
     }
   }
 
@@ -980,7 +1010,7 @@ export class ArcadeEngine {
                     ? this.gambit.won
                       ? 'hero'
                       : 'skull'
-                    : 'dragon'
+                    : 'oracle'
           : this.activeEncounter === 'merchant'
             ? 'goblin'
             : this.activeEncounter === 'dragon'
