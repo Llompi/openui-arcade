@@ -22,20 +22,26 @@ function readOpenRouterKey() {
   return null;
 }
 
-// Only this laptop may use the key. A web page open in the browser can still send requests to
-// 127.0.0.1 (or to the Vite dev server, which proxies /api here), and a page on a domain that
-// resolves to 127.0.0.1 can pass as same-site. So every request must name a local Host, and a
-// request a browser sent must come from a local page: browsers always add Origin to a cross-site
-// POST, and an Origin of another site, or "null", is refused.
+// Only this game, on this laptop, may use the key. A web page open in the browser can still send
+// requests to 127.0.0.1, and a page on a domain that resolves to 127.0.0.1 can pass as same-site.
+// So every request must name a local Host, and a request a browser sent must come from the game's
+// own Vite page (dev 5173, preview 4173): browsers always add Origin to a cross-site POST, and any
+// other Origin, another local dev server's or "null" included, is refused. Requests through the
+// Vite proxy arrive with Host rewritten to this server (changeOrigin), so for those Vite's own
+// allowed-hosts check is what stops a rebound domain.
 const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+const GAME_PAGE_PORTS = new Set(['5173', '4173']);
 
-function isLocalAddress(address) {
-  return URL.canParse(address) && LOCAL_HOSTNAMES.has(new URL(address).hostname);
+function parseAddress(address) {
+  return URL.canParse(address) ? new URL(address) : null;
 }
 
 export function requestComesFromThisLaptop(headers) {
-  if (typeof headers.host !== 'string' || !isLocalAddress(`http://${headers.host}`)) return false;
-  return headers.origin === undefined || isLocalAddress(headers.origin);
+  const host = typeof headers.host === 'string' ? parseAddress(`http://${headers.host}`) : null;
+  if (!host || !LOCAL_HOSTNAMES.has(host.hostname)) return false;
+  if (headers.origin === undefined) return true;
+  const origin = parseAddress(headers.origin);
+  return Boolean(origin) && origin.protocol === 'http:' && LOCAL_HOSTNAMES.has(origin.hostname) && GAME_PAGE_PORTS.has(origin.port);
 }
 
 function sendJson(res, status, data) {
@@ -254,7 +260,7 @@ async function handleOpenUIStream(req, res) {
 export function createArcadeServer() {
   return http.createServer(async (req, res) => {
     if (!requestComesFromThisLaptop(req.headers)) {
-      return sendJson(res, 403, { error: 'This server only answers pages on this laptop (localhost or 127.0.0.1)' });
+      return sendJson(res, 403, { error: 'This server only answers the game page on this laptop (http://localhost:5173 or :4173)' });
     }
     const parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
     if (req.method === 'GET' && parsedUrl.pathname === '/api/status') {
@@ -274,7 +280,9 @@ export function createArcadeServer() {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Listens only when run as `node server/index.mjs`; tests import createArcadeServer instead.
+// realpath on both sides, so a symlinked checkout still starts.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {
   createArcadeServer().listen(PORT, '127.0.0.1', () => {
     console.log(`openui-arcade API server listening on http://127.0.0.1:${PORT}`);
   });

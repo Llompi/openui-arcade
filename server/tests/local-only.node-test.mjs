@@ -17,6 +17,8 @@ test('a request is local only when its Host and any Origin are this laptop', () 
   assert.equal(requestComesFromThisLaptop({ host: '127.0.0.1:3456', origin: 'https://example.com' }), false, 'cross-site page');
   assert.equal(requestComesFromThisLaptop({ host: '127.0.0.1:3456', origin: 'null' }), false, 'sandboxed or file page');
   assert.equal(requestComesFromThisLaptop({ host: '127.0.0.1:3456', origin: 'http://localhost.example.com' }), false);
+  assert.equal(requestComesFromThisLaptop({ host: '127.0.0.1:3456', origin: 'http://localhost:8888' }), false, 'another local dev server');
+  assert.equal(requestComesFromThisLaptop({ host: '127.0.0.1:3456', origin: 'http://localhost:4173' }), true, 'vite preview');
 });
 
 function sendRequest(port, { method, path, headers, body }) {
@@ -30,7 +32,7 @@ function sendRequest(port, { method, path, headers, body }) {
   });
 }
 
-test('the server answers 403 to a cross-site page or a rebound domain before reading the body', async () => {
+test('the server answers 403 to a cross-site page or a rebound domain', async () => {
   const savedKey = process.env.OPENROUTER_API_KEY;
   delete process.env.OPENROUTER_API_KEY;
   const server = createArcadeServer().listen(0, '127.0.0.1');

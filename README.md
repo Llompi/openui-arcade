@@ -106,7 +106,7 @@ npm run dev
 
 Set `OPENROUTER_API_KEY` or place your key in `~/.openui-arcade/openrouter-key.txt` (read per request; never committed to git). When active, the status badge switches from **OFFLINE JEV** to **LIVE OPENROUTER**.
 
-The API server answers only pages on this laptop (`localhost` or `127.0.0.1`), so another site open in your browser can't spend your key. It always writes with its own model (`OPENUI_MODEL`, default `deepseek/deepseek-v4.1-flash`). `npm run test:server` checks both.
+The API server answers only the game page on this laptop (`http://localhost:5173`, or `:4173` for `vite preview`), so another site, or another local dev server, open in your browser can't spend your key. It always writes with its own model (`OPENUI_MODEL`, default `deepseek/deepseek-v4.1-flash`). `npm run test:server` checks both.
 
 ---
 
