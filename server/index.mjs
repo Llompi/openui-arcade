@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { URL } from 'node:url';
+import { URL, fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.PORT || 3456);
 const JEV_MODEL = '~typesafe/jev-latest';
@@ -20,6 +20,22 @@ function readOpenRouterKey() {
     // Key file not created yet — fail-closed to offline replay mode.
   }
   return null;
+}
+
+// Only this laptop may use the key. A web page open in the browser can still send requests to
+// 127.0.0.1 (or to the Vite dev server, which proxies /api here), and a page on a domain that
+// resolves to 127.0.0.1 can pass as same-site. So every request must name a local Host, and a
+// request a browser sent must come from a local page: browsers always add Origin to a cross-site
+// POST, and an Origin of another site, or "null", is refused.
+const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function isLocalAddress(address) {
+  return URL.canParse(address) && LOCAL_HOSTNAMES.has(new URL(address).hostname);
+}
+
+export function requestComesFromThisLaptop(headers) {
+  if (typeof headers.host !== 'string' || !isLocalAddress(`http://${headers.host}`)) return false;
+  return headers.origin === undefined || isLocalAddress(headers.origin);
 }
 
 function sendJson(res, status, data) {
@@ -159,7 +175,6 @@ async function handleOpenUIStream(req, res) {
     ? body.systemPrompt
     : 'Respond ONLY in valid OpenUI Lang statements starting with root = Stack([...]).';
   const userPrompt = typeof body.userPrompt === 'string' ? body.userPrompt : 'Generate an RPG encounter HUD.';
-  const model = typeof body.model === 'string' && body.model ? body.model : OPENUI_MODEL;
 
   try {
     const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -171,7 +186,7 @@ async function handleOpenUIStream(req, res) {
         'X-Title': 'OpenUI Arcade - Silicon Dungeon',
       },
       body: JSON.stringify({
-        model,
+        model: OPENUI_MODEL,
         stream: true,
         temperature: 0.35,
         max_tokens: 900,
@@ -236,24 +251,31 @@ async function handleOpenUIStream(req, res) {
   }
 }
 
-const server = http.createServer(async (req, res) => {
-  const parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
-  if (req.method === 'GET' && parsedUrl.pathname === '/api/status') {
-    return sendJson(res, 200, {
-      liveReady: Boolean(readOpenRouterKey()),
-      jevModel: JEV_MODEL,
-      openuiModel: OPENUI_MODEL,
-    });
-  }
-  if (req.method === 'POST' && parsedUrl.pathname === '/api/jev') {
-    return handleJev(req, res);
-  }
-  if (req.method === 'POST' && parsedUrl.pathname === '/api/openui/stream') {
-    return handleOpenUIStream(req, res);
-  }
-  return sendJson(res, 404, { error: 'Not found' });
-});
+export function createArcadeServer() {
+  return http.createServer(async (req, res) => {
+    if (!requestComesFromThisLaptop(req.headers)) {
+      return sendJson(res, 403, { error: 'This server only answers pages on this laptop (localhost or 127.0.0.1)' });
+    }
+    const parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
+    if (req.method === 'GET' && parsedUrl.pathname === '/api/status') {
+      return sendJson(res, 200, {
+        liveReady: Boolean(readOpenRouterKey()),
+        jevModel: JEV_MODEL,
+        openuiModel: OPENUI_MODEL,
+      });
+    }
+    if (req.method === 'POST' && parsedUrl.pathname === '/api/jev') {
+      return handleJev(req, res);
+    }
+    if (req.method === 'POST' && parsedUrl.pathname === '/api/openui/stream') {
+      return handleOpenUIStream(req, res);
+    }
+    return sendJson(res, 404, { error: 'Not found' });
+  });
+}
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`openui-arcade API server listening on http://127.0.0.1:${PORT}`);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  createArcadeServer().listen(PORT, '127.0.0.1', () => {
+    console.log(`openui-arcade API server listening on http://127.0.0.1:${PORT}`);
+  });
+}
