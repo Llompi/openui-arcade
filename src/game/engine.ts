@@ -571,7 +571,7 @@ export class ArcadeEngine {
             const cleaned = this.stripCodeFences(rawAccum);
             const finalRes = this.renderer.setSource(cleaned, true);
             this.callbacks.onStreamUpdate?.(cleaned, false, finalRes, this.latestErrors);
-            return Boolean(finalRes.root);
+            return Boolean(finalRes?.root);
           }
           try {
             const payload = JSON.parse(dataLine) as { token?: string };
@@ -594,7 +594,7 @@ export class ArcadeEngine {
       const cleaned = this.stripCodeFences(rawAccum);
       const finalRes = this.renderer.setSource(cleaned, true);
       this.callbacks.onStreamUpdate?.(cleaned, false, finalRes, this.latestErrors);
-      return Boolean(finalRes.root);
+      return Boolean(finalRes?.root);
     } catch (err) {
       window.clearTimeout(ttftTimer);
       if (this.streamAbort !== controller && !timedOutTTFT) return true;

@@ -91,7 +91,8 @@ export function layoutElement(
   const ff = lc.theme.fontFamily;
 
   switch (el.typeName) {
-    case 'Stack': {
+    case 'Stack':
+    case 'Form': {
       const gap = Math.max(4, asNumber(props.gap, 10));
       const items = asArray(props.children);
       const children: LayoutNode[] = [];

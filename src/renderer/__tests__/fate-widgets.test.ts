@@ -94,8 +94,8 @@ describe('Fate & Chance native OpenUI widgets (TarotHand, DiceTray, CoinFlip, Sk
     });
     const res = renderer.setSource(FATE_SAMPLE, true);
     expect(errors).toEqual([]);
-    expect(res.meta?.errors ?? []).toEqual([]);
-    expect(res.root).not.toBeNull();
+    expect(res!.meta.errors ?? []).toEqual([]);
+    expect(res!.root).not.toBeNull();
 
     const viewport = { x: 8, y: 10, w: 340, h: 1200 };
     const { ctx, texts } = createInspectingCtx();
@@ -188,7 +188,7 @@ describe('Fate & Chance native OpenUI widgets (TarotHand, DiceTray, CoinFlip, Sk
 
     const res = renderer.setSource(sample, true);
     expect(errors).toEqual([]);
-    expect(res.root).not.toBeNull();
+    expect(res!.root).not.toBeNull();
 
     const viewport = { x: 8, y: 10, w: 340, h: 1200 };
     const { ctx, texts } = createInspectingCtx();

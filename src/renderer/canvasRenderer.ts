@@ -1,11 +1,16 @@
 import {
-  createStreamingParser,
   isElementNode,
-  type ActionEvent,
-  type OpenUIError,
+  resolveStateField,
+  type ActionPlan,
+  type ElementNode,
+  type Library,
   type ParseResult,
-  type StreamParser,
 } from '@openuidev/lang-core';
+import {
+  createRendererRuntime,
+  type RendererRuntime,
+  type RendererView,
+} from '@openuidev/lang-core/runtime';
 import {
   drawChamberRack,
   drawCoinFlip,
@@ -31,7 +36,7 @@ import {
   drawRadarChart,
 } from './charts.ts';
 import { layoutTree, type LayoutNode } from './layout.ts';
-import { arcadeJSONSchema } from './spec.ts';
+import { arcadeLibrary } from './spec.ts';
 import { getTheme } from './themes.ts';
 import type {
   BarChartProps,
@@ -117,17 +122,50 @@ function pointInRect(px: number, py: number, r: Rect): boolean {
   return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
 }
 
+/** A drawn Input: its field is resolved on use, so it always reads the runtime's current value. */
+interface CanvasInput {
+  name: string;
+  defaultText: string;
+  field: () => { value: unknown; write: (text: string) => void };
+}
+
+function inputText(input: CanvasInput): string {
+  return asString(input.field().value, input.defaultText);
+}
+
+/** Adds params to every custom action step, so a ChoiceList can say which option was picked. */
+function withCustomParams(plan: ActionPlan, extra: Record<string, unknown>): ActionPlan {
+  return {
+    ...plan,
+    steps: plan.steps.map((step) =>
+      step.type === 'custom_action' ? { ...step, params: { ...step.params, ...extra } } : step,
+    ),
+  };
+}
+
+/**
+ * Draws one OpenUI Lang program on a canvas. Parsing, state, expressions, bindings, forms,
+ * queries and actions run in lang-core's renderer runtime, driven the way lang-core's headless
+ * reference port drives it; this class lays out and draws the evaluated tree and turns pointer,
+ * keyboard and gamepad input into the runtime's field writes and action triggers.
+ */
 export class OpenUICanvasRenderer {
-  private parser: StreamParser;
+  private readonly library: Library;
+  private runtime: RendererRuntime;
+  private stopRuntimeListener: () => void = () => {};
+  private runtimeMounted = false;
+  private pendingRuntimeRender: Promise<void> | null = null;
+  private view: RendererView | null = null;
+  private evaluatedRoot: ElementNode | null = null;
   private sourceText = '';
   private isComplete = false;
-  private parseResult: ParseResult | null = null;
   private theme: ThemePalette;
   private crtEnabled: boolean;
   private options: CanvasRendererOptions;
   private charts: ChartDrawHooks;
 
   private hitBoxes: HitBox[] = [];
+  private inputs = new Map<string, CanvasInput>();
   private draggingSlider: HitBox | null = null;
   private loadingMessage = 'AWAITING ENCOUNTER UI...';
   private lastStreamAt = 0;
@@ -147,7 +185,6 @@ export class OpenUICanvasRenderer {
     toggles: {},
     sliders: {},
     selects: {},
-    inputs: {},
     choices: {},
   };
 
@@ -156,7 +193,90 @@ export class OpenUICanvasRenderer {
     this.charts = charts;
     this.theme = getTheme(options.theme ?? 'rpg16');
     this.crtEnabled = options.crt ?? true;
-    this.parser = createStreamingParser(arcadeJSONSchema, 'Stack');
+    this.library = options.library ?? arcadeLibrary;
+    this.runtime = this.startRuntime();
+  }
+
+  private startRuntime(): RendererRuntime {
+    this.stopRuntimeListener();
+    this.runtimeMounted = false;
+    const runtime = createRendererRuntime({
+      library: this.library,
+      toolProvider: () => this.options.toolProvider,
+      callbacks: () => ({
+        onAction: this.options.onAction,
+        onParseResult: this.options.onParseResult,
+        onError: this.options.onError,
+      }),
+    });
+    this.stopRuntimeListener = runtime.subscribe(() => this.scheduleRuntimeRender());
+    return runtime;
+  }
+
+  /** Store and query changes render again on the next microtask, as the reference port does. */
+  private scheduleRuntimeRender(): void {
+    if (this.pendingRuntimeRender) return;
+    this.pendingRuntimeRender = Promise.resolve().then(() => {
+      this.pendingRuntimeRender = null;
+      this.renderRuntime();
+    });
+  }
+
+  /** Render the current text, then mount (first time) or commit, then pick up what that changed. */
+  private renderRuntime(): void {
+    const response = this.sourceText || null;
+    const isStreaming = !this.isComplete;
+    this.runtime.render(response, isStreaming);
+    if (this.runtimeMounted) {
+      this.runtime.commit();
+    } else {
+      this.runtimeMounted = true;
+      this.runtime.mount();
+    }
+    const { view, tree } = this.runtime.render(response, isStreaming);
+    this.view = view;
+    this.evaluatedRoot = tree.root;
+  }
+
+  /** Resolves once store or query changes from the last input have been rendered. */
+  async settled(): Promise<void> {
+    while (this.pendingRuntimeRender) await this.pendingRuntimeRender;
+  }
+
+  private requireView(): RendererView {
+    if (!this.view) throw new Error('OpenUICanvasRenderer: no program has been rendered yet');
+    return this.view;
+  }
+
+  /** An Input's value: a bound $variable, else the form field (react-lang's useStateField). */
+  private inputField(name: string, boundValue: unknown, formName: string | undefined) {
+    const view = this.requireView();
+    const field = resolveStateField(
+      name,
+      boundValue,
+      view.store,
+      view.evaluationContext,
+      (fieldName) => view.getFieldValue(formName, fieldName),
+      (fieldName, next) => view.setFieldValue(formName, undefined, fieldName, next),
+    );
+    return {
+      value: field.value,
+      write: (text: string) =>
+        field.isReactive ? field.setValue(text) : view.setFieldValue(formName, 'input', name, text),
+    };
+  }
+
+  private triggerAction(label: string, action: unknown, formName: string | undefined): void {
+    const view = this.requireView();
+    view
+      .triggerAction(label, formName, action as ActionPlan | undefined)
+      .catch((err: unknown) => console.error('OpenUI action failed:', label, err));
+  }
+
+  /** Release the runtime's store listeners and query manager. */
+  dispose(): void {
+    this.stopRuntimeListener();
+    this.runtime.unmount();
   }
 
   setChartHooks(hooks: ChartDrawHooks): void {
@@ -186,7 +306,6 @@ export class OpenUICanvasRenderer {
   reset(): void {
     this.sourceText = '';
     this.isComplete = false;
-    this.parseResult = null;
     this.hitBoxes = [];
     this.inputState.scrollOffset = 0;
     this.inputState.maxScroll = 0;
@@ -196,75 +315,67 @@ export class OpenUICanvasRenderer {
     this.draggingSlider = null;
     this.loadingMessage = 'AWAITING ENCOUNTER UI...';
     this.options.onActiveInputChange?.(null);
-    this.parser = createStreamingParser(arcadeJSONSchema, 'Stack');
+    this.runtime.unmount();
+    this.runtime = this.startRuntime();
+    this.view = null;
+    this.evaluatedRoot = null;
     this.options.onParseResult?.(null);
   }
 
-  setSource(lang: string, complete = true): ParseResult {
+  setSource(lang: string, complete = true): ParseResult | null {
     const prevLen = this.sourceText.length;
     this.sourceText = lang;
     this.isComplete = complete;
-    this.parseResult = this.parser.set(lang, complete);
     if (lang.length > prevLen && !complete) {
       this.lastStreamAt = performance.now();
       this.options.onAudioEvent?.('blip');
     } else if (prevLen === 0) {
       this.lastStreamAt = performance.now();
     }
-    this.emitParserCallbacks();
-    return this.parseResult;
+    this.renderRuntime();
+    return this.runtime.getParseResult();
   }
 
-  /** Replace parsed OpenUI tree without resetting scrollOffset, tabs, inputs, or showing loading flicker. */
-  updateSourceInPlace(lang: string): ParseResult {
-    const nextParser = createStreamingParser(arcadeJSONSchema, 'Stack');
-    this.parser = nextParser;
+  /** Replace the program without resetting scrollOffset, tabs, inputs, or showing loading flicker. */
+  updateSourceInPlace(lang: string): ParseResult | null {
     this.sourceText = lang;
     this.isComplete = true;
-    this.parseResult = nextParser.set(lang, true);
-    this.emitParserCallbacks();
-    return this.parseResult;
+    this.renderRuntime();
+    return this.runtime.getParseResult();
   }
 
-  appendChunk(chunk: string, complete = false): ParseResult {
+  appendChunk(chunk: string, complete = false): ParseResult | null {
     this.sourceText += chunk;
     this.isComplete = complete;
-    this.parseResult = this.parser.push(chunk, complete);
     this.lastStreamAt = performance.now();
     if (chunk.length > 0) {
       this.options.onAudioEvent?.('blip');
     }
-    this.emitParserCallbacks();
-    return this.parseResult;
+    this.renderRuntime();
+    return this.runtime.getParseResult();
   }
 
   getSource(): string {
     return this.sourceText;
   }
 
+  /** The raw (unevaluated) parse result. */
   getParseResult(): ParseResult | null {
-    return this.parseResult;
+    return this.runtime.getParseResult();
+  }
+
+  /** The evaluated tree the canvas draws. */
+  getEvaluatedRoot(): ElementNode | null {
+    return this.evaluatedRoot;
+  }
+
+  /** What components read: the runtime's store, field values and action trigger. */
+  getView(): RendererView | null {
+    return this.view;
   }
 
   getHitBoxes(): HitBox[] {
     return this.hitBoxes;
-  }
-
-  private emitParserCallbacks(): void {
-    if (!this.parseResult) return;
-    this.options.onParseResult?.(this.parseResult);
-    if (this.options.onError) {
-      const errs: OpenUIError[] = this.parseResult.meta.errors.map((e) => ({
-        source: 'parser',
-        code: e.code,
-        message: e.message,
-        statementId: e.statementId,
-        component: e.component,
-        path: e.path,
-        severity: e.severity,
-      }));
-      this.options.onError(errs);
-    }
   }
 
   getFormValues(): Record<string, unknown> {
@@ -272,7 +383,7 @@ export class OpenUICanvasRenderer {
       toggles: { ...this.inputState.toggles },
       sliders: { ...this.inputState.sliders },
       selects: { ...this.inputState.selects },
-      inputs: { ...this.inputState.inputs },
+      inputs: Object.fromEntries([...this.inputs.values()].map((i) => [i.name, inputText(i)])),
       choices: { ...this.inputState.choices },
     };
   }
@@ -292,7 +403,7 @@ export class OpenUICanvasRenderer {
       borderWidth: 2,
     });
 
-    const rootEl = this.parseResult?.root ?? null;
+    const rootEl = this.evaluatedRoot;
     if (!rootEl) {
       const dots = '.'.repeat((Math.floor(nowMs / 300) % 3) + 1);
       const label = this.sourceText ? `STREAMING OPENUI LANG${dots}` : `${this.loadingMessage.replace(/\.+$/, '')}${dots}`;
@@ -321,6 +432,7 @@ export class OpenUICanvasRenderer {
     const animT = Math.min(1, 0.25 + animElapsed / 420);
 
     const nextHitBoxes: HitBox[] = [];
+    this.inputs = new Map();
 
     ctx.save();
     ctx.beginPath();
@@ -335,6 +447,7 @@ export class OpenUICanvasRenderer {
         innerY - this.inputState.scrollOffset,
         animT,
         nextHitBoxes,
+        undefined,
       );
     }
 
@@ -376,6 +489,7 @@ export class OpenUICanvasRenderer {
     originY: number,
     animT: number,
     hitBoxes: HitBox[],
+    formName: string | undefined,
   ): void {
     const el = node.element;
     const props = el.props ?? {};
@@ -397,7 +511,15 @@ export class OpenUICanvasRenderer {
       case 'Row':
       case 'Buttons': {
         for (const child of node.children) {
-          this.drawLayoutNode(ctx, child, originX, originY, animT, hitBoxes);
+          this.drawLayoutNode(ctx, child, originX, originY, animT, hitBoxes, formName);
+        }
+        return;
+      }
+
+      case 'Form': {
+        const childFormName = asString(props.name) || formName;
+        for (const child of node.children) {
+          this.drawLayoutNode(ctx, child, originX, originY, animT, hitBoxes, childFormName);
         }
         return;
       }
@@ -405,7 +527,7 @@ export class OpenUICanvasRenderer {
       case 'Card': {
         drawNineSliceFrame(ctx, rect, this.theme, { bg: this.theme.panelBg });
         for (const child of node.children) {
-          this.drawLayoutNode(ctx, child, originX, originY, animT, hitBoxes);
+          this.drawLayoutNode(ctx, child, originX, originY, animT, hitBoxes, formName);
         }
         return;
       }
@@ -766,6 +888,8 @@ export class OpenUICanvasRenderer {
           rect,
           label,
           action: props.action,
+          formName,
+          statementId: el.statementId,
         });
         return;
       }
@@ -875,9 +999,14 @@ export class OpenUICanvasRenderer {
         const name = asString(props.name, 'input');
         const label = asString(props.label, '');
         const placeholder = asString(props.placeholder, 'Type here...');
-        const value = this.inputState.inputs[name] ?? asString(props.defaultValue, '');
-        this.inputState.inputs[name] = value;
-        const boxId = `input:${name}`;
+        const boxId = `input:${formName ?? ''}:${name}`;
+        const input: CanvasInput = {
+          name,
+          defaultText: asString(props.defaultValue, ''),
+          field: () => this.inputField(name, props.value, formName),
+        };
+        this.inputs.set(boxId, input);
+        const value = inputText(input);
         const isTyping = this.inputState.activeInputId === boxId;
         const active = isTyping || this.inputState.hoveredId === boxId || this.inputState.focusedId === boxId;
 
@@ -906,7 +1035,15 @@ export class OpenUICanvasRenderer {
           9,
           this.theme.fontFamily,
         );
-        hitBoxes.push({ id: boxId, kind: 'input', rect: inputRect, label: label || name, meta: { name } });
+        hitBoxes.push({
+          id: boxId,
+          kind: 'input',
+          rect: inputRect,
+          label: label || name,
+          formName,
+          statementId: el.statementId,
+          meta: { name },
+        });
         return;
       }
 
@@ -947,6 +1084,7 @@ export class OpenUICanvasRenderer {
             rect: itemRect,
             label: lbl,
             action: props.action,
+            formName,
             meta: { name, index: i, value: asString(opt?.value, lbl) },
           });
           cy += 46;
@@ -986,7 +1124,7 @@ export class OpenUICanvasRenderer {
           hitBoxes.push({ id: boxId, kind: 'tab', rect: tRect, label: lbl, meta: { tabKey, index: i } });
         }
         for (const child of node.children) {
-          this.drawLayoutNode(ctx, child, originX, originY, animT, hitBoxes);
+          this.drawLayoutNode(ctx, child, originX, originY, animT, hitBoxes, formName);
         }
         return;
       }
@@ -1033,7 +1171,7 @@ export class OpenUICanvasRenderer {
           });
         }
         for (const child of node.children) {
-          this.drawLayoutNode(ctx, child, originX, originY, animT, hitBoxes);
+          this.drawLayoutNode(ctx, child, originX, originY, animT, hitBoxes, formName);
         }
         return;
       }
@@ -1138,19 +1276,17 @@ export class OpenUICanvasRenderer {
   }
 
   getActiveInputMeta(): { id: string; name: string; value: string } | null {
-    if (!this.inputState.activeInputId) return null;
-    const box = this.hitBoxes.find((b) => b.id === this.inputState.activeInputId);
-    const name = asString(box?.meta?.name);
-    if (!box || !name) return null;
-    return {
-      id: box.id,
-      name,
-      value: this.inputState.inputs[name] ?? '',
-    };
+    const id = this.inputState.activeInputId;
+    const input = id ? this.inputs.get(id) : undefined;
+    if (!id || !input) return null;
+    return { id, name: input.name, value: inputText(input) };
   }
 
+  /** Set a drawn Input's text by name, as the mobile keyboard overlay does. */
   setInputValue(name: string, value: string): void {
-    this.inputState.inputs[name] = value;
+    const input = [...this.inputs.values()].find((i) => i.name === name);
+    if (!input) throw new Error(`OpenUICanvasRenderer: no Input named "${name}" is drawn`);
+    input.field().write(value);
   }
 
   blurActiveInput(): void {
@@ -1228,20 +1364,21 @@ export class OpenUICanvasRenderer {
   }
 
   handleKeyDown(key: string): boolean {
-    if (this.inputState.activeInputId) {
-      const box = this.hitBoxes.find((b) => b.id === this.inputState.activeInputId);
-      const name = asString(box?.meta?.name);
+    const activeInput = this.inputState.activeInputId
+      ? this.inputs.get(this.inputState.activeInputId)
+      : undefined;
+    if (activeInput) {
       if (key === 'Escape' || key === 'Enter') {
         this.blurActiveInput();
         this.options.onAudioEvent?.('confirm');
         return true;
       }
-      if (key === 'Backspace' && name) {
-        this.inputState.inputs[name] = (this.inputState.inputs[name] ?? '').slice(0, -1);
+      if (key === 'Backspace') {
+        activeInput.field().write(inputText(activeInput).slice(0, -1));
         return true;
       }
-      if (key.length === 1 && name) {
-        this.inputState.inputs[name] = (this.inputState.inputs[name] ?? '') + key;
+      if (key.length === 1) {
+        activeInput.field().write(inputText(activeInput) + key);
         this.options.onAudioEvent?.('hover');
         return true;
       }
@@ -1302,12 +1439,7 @@ export class OpenUICanvasRenderer {
     const prevInputId = this.inputState.activeInputId;
     this.inputState.activeInputId = hit.kind === 'input' ? hit.id : null;
     if (hit.kind === 'input') {
-      const name = asString(hit.meta?.name);
-      this.options.onActiveInputChange?.({
-        id: hit.id,
-        name,
-        value: this.inputState.inputs[name] ?? '',
-      });
+      this.options.onActiveInputChange?.(this.getActiveInputMeta());
     } else if (prevInputId !== null) {
       this.options.onActiveInputChange?.(null);
     }
@@ -1365,15 +1497,17 @@ export class OpenUICanvasRenderer {
         const index = asNumber(hit.meta?.index, 0);
         this.inputState.choices[name] = index;
         this.options.onAudioEvent?.('confirm');
-        this.emitAction(hit.label, hit.action, {
-          choiceName: name,
-          choiceValue: hit.meta?.value,
-        });
+        const plan = hit.action as ActionPlan | undefined;
+        this.triggerAction(
+          hit.label,
+          plan?.steps ? withCustomParams(plan, { choiceName: name, choiceValue: hit.meta?.value }) : plan,
+          hit.formName,
+        );
         return;
       }
       case 'button': {
         this.options.onAudioEvent?.('confirm');
-        this.emitAction(hit.label, hit.action);
+        this.triggerAction(hit.label, hit.action, hit.formName);
         return;
       }
       case 'tarot':
@@ -1383,85 +1517,10 @@ export class OpenUICanvasRenderer {
       case 'slot':
       case 'chamber': {
         this.options.onAudioEvent?.(hit.kind === 'dice' && hit.meta?.role === 'die' ? 'click' : 'confirm');
-        this.emitAction(hit.label, hit.action);
+        this.triggerAction(hit.label, hit.action, hit.formName);
         return;
       }
     }
-  }
-
-  private decodeASTLiteral(node: unknown): unknown {
-    if (!node || typeof node !== 'object') return node;
-    const n = node as Record<string, unknown>;
-    switch (n.k) {
-      case 'Str':
-      case 'Num':
-      case 'Bool':
-        return n.v;
-      case 'Null':
-        return null;
-      case 'Arr':
-        return Array.isArray(n.els) ? n.els.map((el) => this.decodeASTLiteral(el)) : [];
-      case 'Obj': {
-        const out: Record<string, unknown> = {};
-        if (Array.isArray(n.entries)) {
-          for (const entry of n.entries) {
-            if (Array.isArray(entry) && typeof entry[0] === 'string') {
-              out[entry[0]] = this.decodeASTLiteral(entry[1]);
-            }
-          }
-        }
-        return out;
-      }
-      case 'StateRef': {
-        const name = asString(n.n).replace(/^\$/, '');
-        return this.inputState.inputs[name] ?? this.inputState.sliders[name] ?? this.inputState.toggles[name] ?? n.n;
-      }
-      default:
-        return node;
-    }
-  }
-
-  private emitAction(label: string, actionProp: unknown, extraParams?: Record<string, unknown>): void {
-    const act = (actionProp && typeof actionProp === 'object' ? actionProp : {}) as Record<string, unknown>;
-    let type = 'GameAction';
-    let rawParams: Record<string, unknown> = {};
-
-    if (act.k === 'Comp' && typeof act.name === 'string') {
-      // Raw ASTNode produced by createStreamingParser for @GameAction(...) / @ToAssistant(...)
-      type = act.name;
-      if (act.mappedProps && typeof act.mappedProps === 'object') {
-        for (const [k, v] of Object.entries(act.mappedProps as Record<string, unknown>)) {
-          rawParams[k] = this.decodeASTLiteral(v);
-        }
-      } else if (Array.isArray(act.args)) {
-        const vals = act.args.map((a) => this.decodeASTLiteral(a));
-        if (vals[0] !== undefined) rawParams.verb = vals[0];
-        if (vals[1] !== undefined) rawParams.target = vals[1];
-        if (vals[2] !== undefined) rawParams.payload = vals[2];
-      }
-    } else if (Array.isArray(act.steps) && act.steps.length > 0) {
-      // Evaluated ActionPlan shape
-      const first = act.steps[0] as Record<string, unknown>;
-      if (first.type === 'custom_action') {
-        type = asString(first.name, 'GameAction');
-        rawParams = first.params && typeof first.params === 'object' ? (first.params as Record<string, unknown>) : {};
-      } else {
-        type = asString(first.type, 'GameAction');
-        rawParams = { ...first };
-      }
-    } else {
-      type = asString(act.type, 'GameAction');
-      rawParams =
-        act.params && typeof act.params === 'object' ? (act.params as Record<string, unknown>) : {};
-    }
-
-    const event: ActionEvent = {
-      type,
-      params: { ...rawParams, ...extraParams },
-      humanFriendlyMessage: label,
-      formState: this.getFormValues(),
-    };
-    this.options.onAction?.(event);
   }
 }
 

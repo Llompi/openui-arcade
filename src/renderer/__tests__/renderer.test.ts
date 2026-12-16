@@ -4,6 +4,7 @@ import { OpenUICanvasRenderer } from '../canvasRenderer.ts';
 import { layoutTree } from '../layout.ts';
 import { THEMES } from '../themes.ts';
 import { REPLAY_SCENES } from '../../game/replays.ts';
+import { createRecordingCanvas } from './conformance/recordingCanvas.ts';
 
 function createMockCtx(): CanvasRenderingContext2D {
   const noop = vi.fn();
@@ -175,5 +176,33 @@ describe('OpenUICanvasRenderer', () => {
     const cardChildren = layout.root?.children ?? [];
     const headerCount = cardChildren.filter((c) => c.element.typeName === 'CardHeader').length;
     expect(headerCount).toBe(1);
+  });
+});
+
+describe('OpenUICanvasRenderer runs the program, not just its text', () => {
+  it('evaluates $state, runs @Set from a canvas click, and redraws the new value', async () => {
+    const renderer = new OpenUICanvasRenderer({ crt: false });
+    renderer.setSource(
+      [
+        '$hp = 30',
+        'root = Stack([hpText, heal])',
+        'hpText = TextContent("HP " + $hp, "body")',
+        'heal = Button("HEAL", Action([@Set($hp, $hp + 5)]), "primary")',
+      ].join('\n'),
+      true,
+    );
+    const viewport = { x: 0, y: 0, w: 640, h: 480 };
+    const before = createRecordingCanvas();
+    renderer.render(before.ctx, viewport, 0);
+    expect(before.texts).toContain('HP 30');
+
+    const heal = renderer.getHitBoxes().find((b) => b.label === 'HEAL')!;
+    renderer.handlePointerDown(heal.rect.x + 4, heal.rect.y + 4);
+    await renderer.settled();
+
+    const after = createRecordingCanvas();
+    renderer.render(after.ctx, viewport, 0);
+    expect(after.texts).toContain('HP 35');
+    renderer.dispose();
   });
 });

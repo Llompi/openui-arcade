@@ -1,4 +1,5 @@
-import type { ActionEvent, ElementNode, OpenUIError, ParseResult } from '@openuidev/lang-core';
+import type { ActionEvent, ElementNode, Library, OpenUIError, ParseResult } from '@openuidev/lang-core';
+import type { ToolProviderInput } from '@openuidev/lang-core/runtime';
 
 export type ThemeId = 'rpg16' | 'dmg' | 'crt' | 'nes';
 
@@ -51,6 +52,10 @@ export interface HitBox {
   rect: Rect;
   label: string;
   action?: unknown;
+  /** The enclosing Form's name: actions and fields are scoped to it. */
+  formName?: string;
+  /** The statement that drew this box, for driving a program by its ids. */
+  statementId?: string;
   meta?: Record<string, unknown>;
 }
 
@@ -240,11 +245,14 @@ export interface RendererInputState {
   toggles: Record<string, boolean>;
   sliders: Record<string, number>;
   selects: Record<string, number>;
-  inputs: Record<string, string>;
   choices: Record<string, number>;
 }
 
 export interface CanvasRendererOptions {
+  /** The component library programs are parsed and evaluated against. Defaults to Arcade's. */
+  library?: Library;
+  /** Tools that Query and Mutation statements call. */
+  toolProvider?: ToolProviderInput;
   theme?: ThemeId;
   crt?: boolean;
   muted?: boolean;

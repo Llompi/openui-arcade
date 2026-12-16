@@ -240,7 +240,7 @@ describe('SILICON GAMBIT balance, mortality, anti-spam & OpenUI validity', () =>
 
       const renderer = new OpenUICanvasRenderer();
       const setRes = renderer.setSource(src, true);
-      expect(setRes.root).not.toBeNull();
+      expect(setRes!.root).not.toBeNull();
     };
 
     const s = createInitialGambitRun(7);

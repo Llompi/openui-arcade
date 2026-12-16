@@ -577,10 +577,15 @@ export function drawDiceTray(
         rect: dieRect,
         label: selectMode ? `Select Die ${i + 1}` : `Toggle Lock Die ${i + 1}`,
         action: {
-          type: 'GameAction',
-          params: selectMode
-            ? { verb: 'dice_select', target: String(i), payload: String(val) }
-            : { verb: 'dice_toggle_lock', target: String(i), payload: String(Boolean(die.locked)) },
+          steps: [
+            {
+              type: 'custom_action',
+              name: 'GameAction',
+              params: selectMode
+                ? { verb: 'dice_select', target: String(i), payload: String(val) }
+                : { verb: 'dice_toggle_lock', target: String(i), payload: String(Boolean(die.locked)) },
+            },
+          ],
         },
         meta: { role: 'die', index: i, locked: Boolean(die.locked) },
       });
