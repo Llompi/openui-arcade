@@ -127,13 +127,36 @@ function asArray<T = unknown>(v: unknown): T[] {
   return Array.isArray(v) ? (v as T[]) : [];
 }
 
+/** A value moved onto the slider's steps, counted from min, kept within [min, max] and free of float noise. */
+function snapToStep(value: number, min: number, max: number, step: number): number {
+  const lastStep = Math.floor((max - min) / step + 1e-9);
+  const steps = Math.max(0, Math.min(lastStep, Math.round((value - min) / step)));
+  const decimals = Math.max(decimalPlaces(step), decimalPlaces(min));
+  return Number((min + steps * step).toFixed(decimals));
+}
+
+function decimalPlaces(n: number): number {
+  const fraction = String(n).split('.')[1];
+  return fraction ? fraction.length : 0;
+}
+
 /** The stepped slider value under a pointer at x. */
 function sliderValueAt(hit: HitBox, x: number): number {
   const min = asNumber(hit.meta?.min, 0);
   const max = Math.max(min + 1, asNumber(hit.meta?.max, 100));
   const step = Math.max(0.01, asNumber(hit.meta?.step, 1));
   const ratio = Math.max(0, Math.min(1, (x - hit.rect.x) / hit.rect.w));
-  return Math.round((min + ratio * (max - min)) / step) * step;
+  return snapToStep(min + ratio * (max - min), min, max, step);
+}
+
+/**
+ * The selected values of a chips, option-card or radio control, read the way react-ui's
+ * normalizeSelection reads them: a single control keeps the first string, a multiple one keeps
+ * every string, and an empty string selects nothing.
+ */
+function selectedValues(multiple: boolean, value: unknown): string[] {
+  const strings = (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v !== '');
+  return multiple ? strings : strings.slice(0, 1);
 }
 
 function pointInRect(px: number, py: number, r: Rect): boolean {
@@ -187,6 +210,10 @@ export class OpenUICanvasRenderer {
   private hitBoxes: HitBox[] = [];
   private inputs = new Map<string, CanvasInput>();
   private images = new Map<string, HTMLImageElement>();
+  /** Each loaded image shrunk to a quarter of its drawn size, keyed by src and size, so it is scaled once. */
+  private pixelatedImages = new Map<string, HTMLCanvasElement>();
+  /** A bound slider's value while it is dragged; written to the form once, on release, as react-ui does. */
+  private sliderDragValue: number | null = null;
   private draggingSlider: HitBox | null = null;
   private loadingMessage = 'AWAITING ENCOUNTER UI...';
   private lastStreamAt = 0;
@@ -258,7 +285,14 @@ export class OpenUICanvasRenderer {
     this.view = view;
     this.evaluatedRoot = tree.root;
     this.drawnRoot =
-      this.options.dialect === 'standard' && tree.root ? (translateStandard(tree.root) as ElementNode) : tree.root;
+      this.options.dialect === 'standard' && tree.root
+        ? (translateStandard(tree.root, (name, value) => {
+            const field = resolveStateField(name, value, view.store, view.evaluationContext, () => undefined, () => {
+              throw new Error(`OpenUICanvasRenderer: the standard translation only reads "${name}"`);
+            });
+            return { value: field.value, isReactive: field.isReactive };
+          }) as ElementNode)
+        : tree.root;
   }
 
   /** Resolves once store or query changes from the last input have been rendered. */
@@ -318,6 +352,8 @@ export class OpenUICanvasRenderer {
   dispose(): void {
     this.stopRuntimeListener();
     this.runtime.unmount();
+    this.images.clear();
+    this.pixelatedImages.clear();
   }
 
   setChartHooks(hooks: ChartDrawHooks): void {
@@ -354,6 +390,9 @@ export class OpenUICanvasRenderer {
     this.inputState.hoveredId = null;
     this.inputState.activeInputId = null;
     this.draggingSlider = null;
+    this.sliderDragValue = null;
+    this.images.clear();
+    this.pixelatedImages.clear();
     this.loadingMessage = 'AWAITING ENCOUNTER UI...';
     this.options.onActiveInputChange?.(null);
     this.runtime.unmount();
@@ -950,13 +989,14 @@ export class OpenUICanvasRenderer {
         const step = Math.max(0.01, asNumber(props.step, 1));
         const binding = props.binding as ControlBinding | undefined;
         let val: number;
+        const boxId = `slider:${formName ?? ''}:${name}`;
         if (binding) {
-          val = asNumber(asArray(this.controlValue(binding, formName))[0], min);
+          const dragged = this.draggingSlider?.id === boxId ? this.sliderDragValue : null;
+          val = dragged ?? asNumber(asArray(this.controlValue(binding, formName))[0], min);
         } else {
           val = this.inputState.sliders[name] ?? asNumber(props.defaultValue, Math.round((min + max) / 2));
           this.inputState.sliders[name] = val;
         }
-        const boxId = `slider:${formName ?? ''}:${name}`;
         const active = this.inputState.hoveredId === boxId || this.inputState.focusedId === boxId;
 
         drawPixelText(ctx, `${label}: ${val}`, rect.x, rect.y + 2, this.theme.text, 9, this.theme.fontFamily);
@@ -1139,8 +1179,7 @@ export class OpenUICanvasRenderer {
         const current = binding ? this.controlValue(binding, formName) : undefined;
         const isSelected = (i: number): boolean => {
           if (!binding) return this.inputState.choices[name] === i;
-          const value = binding.values?.[i];
-          return binding.multiple ? asArray(current).includes(value) : current === value;
+          return selectedValues(Boolean(binding.multiple), current).includes(binding.values?.[i] ?? '');
         };
         const chipRects = node.extra?.chipRects as Rect[] | undefined;
         const itemH = asNumber(node.extra?.itemH, 40);
@@ -1489,10 +1528,17 @@ export class OpenUICanvasRenderer {
     const inner: Rect = { x: frame.x + 2, y: frame.y + 2, w: frame.w - 4, h: frame.h - 4 };
     const image = src ? this.loadImage(src) : null;
     if (image?.complete && image.naturalWidth > 0) {
-      const small = document.createElement('canvas');
-      small.width = Math.max(1, Math.round(inner.w / 4));
-      small.height = Math.max(1, Math.round(inner.h / 4));
-      small.getContext('2d')?.drawImage(image, 0, 0, small.width, small.height);
+      const key = `${src}|${inner.w}x${inner.h}`;
+      let small = this.pixelatedImages.get(key);
+      if (!small) {
+        small = document.createElement('canvas');
+        small.width = Math.max(1, Math.round(inner.w / 4));
+        small.height = Math.max(1, Math.round(inner.h / 4));
+        const smallCtx = small.getContext('2d');
+        if (!smallCtx) throw new Error('OpenUICanvasRenderer: no 2D context to pixelate an image');
+        smallCtx.drawImage(image, 0, 0, small.width, small.height);
+        this.pixelatedImages.set(key, small);
+      }
       ctx.save();
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(small, inner.x, inner.y, inner.w, inner.h);
@@ -1563,7 +1609,10 @@ export class OpenUICanvasRenderer {
   updateSliderDrag(x: number): boolean {
     const hit = this.draggingSlider;
     if (!hit) return false;
-    if (hit.rect.w > 0) this.setSlider(hit, sliderValueAt(hit, x));
+    if (hit.rect.w <= 0 || this.controlLocked(hit)) return true;
+    const value = sliderValueAt(hit, x);
+    if (hit.meta?.binding) this.sliderDragValue = value;
+    else this.setSlider(hit, value);
     return true;
   }
 
@@ -1577,7 +1626,15 @@ export class OpenUICanvasRenderer {
   }
 
   endSliderDrag(): void {
+    const hit = this.draggingSlider;
+    if (hit && this.sliderDragValue !== null) this.setSlider(hit, this.sliderDragValue);
     this.draggingSlider = null;
+    this.sliderDragValue = null;
+  }
+
+  /** react-ui disables its form controls while the program streams; a translated control ignores input then too. */
+  private controlLocked(hit: HitBox): boolean {
+    return Boolean(hit.meta?.binding) && !this.isComplete;
   }
 
   handlePointerMove(x: number, y: number): boolean {
@@ -1692,6 +1749,7 @@ export class OpenUICanvasRenderer {
   }
 
   private activateHitBox(hit: HitBox, pointerX?: number): void {
+    if (this.controlLocked(hit)) return;
     const prevInputId = this.inputState.activeInputId;
     this.inputState.activeInputId = hit.kind === 'input' ? hit.id : null;
     if (hit.kind === 'input') {
@@ -1750,7 +1808,7 @@ export class OpenUICanvasRenderer {
           next = sliderValueAt(hit, pointerX);
         } else {
           const cur = hit.meta?.binding ? asNumber(hit.meta.value, min) : (this.inputState.sliders[name] ?? min);
-          next = cur + step > max ? min : cur + step;
+          next = cur + step > max ? min : snapToStep(cur + step, min, max, step);
         }
         this.setSlider(hit, next);
         this.options.onAudioEvent?.('click');
@@ -1768,11 +1826,9 @@ export class OpenUICanvasRenderer {
           // React's radios keep a pick; chips and option cards toggle it off again.
           const value = asString(hit.meta.value);
           this.writeControl(hit, (b, current) => {
-            if (b.multiple) {
-              const picked = asArray<string>(current);
-              return picked.includes(value) ? picked.filter((v) => v !== value) : [...picked, value];
-            }
-            return current === value && b.storeDefault ? undefined : value;
+            const picked = selectedValues(Boolean(b.multiple), current);
+            if (b.multiple) return picked.includes(value) ? picked.filter((v) => v !== value) : [...picked, value];
+            return picked[0] === value && b.storeDefault ? undefined : value;
           });
           if (hit.action) this.triggerAction(hit.label, hit.action, hit.formName);
           return;

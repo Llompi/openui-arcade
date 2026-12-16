@@ -99,7 +99,9 @@ renderer.setSource('root = Card([CardHeader("Party"), PieChart(["Fire", "Ice"], 
 `standardLibrary.prompt()` gives the system prompt for it. [`examples/standard-showcase.oui`](examples/standard-showcase.oui) uses every component. A few draw differently from React, on purpose:
 
 - `EditableTable` draws read-only.
-- `Modal` draws in place, as a card, rather than over the page.
+- `Modal` draws in place, as a card, rather than over the page. It shows while its `$open` binding is true, and has no X: a button that `@Set`s `$open` to false closes it.
+- `DatePicker` is a typed `YYYY-MM-DD` field, so it stores a string where React stores a `Date`.
+- Form controls ignore input while the program streams, as React disables them.
 - Images draw pixelated. They load with CORS so the host canvas stays readable for screenshots and recording. Before an image loads, or where its server doesn't allow CORS, a pixel landscape and the alt text stand in.
 - `Icon` draws one pixel-font glyph for common Lucide names, and a diamond for the rest.
 
@@ -157,7 +159,7 @@ The API server answers only the game page on this laptop (`http://localhost:5173
 ## Measured Verification (`npm test` / `npm run build`)
 
 - `npm run typecheck`: `tsc --noEmit` passes with `0` errors.
-- `npx vitest run`: `19` test files, `290` tests passing, including the OpenUI conformance suites above, a 240-run (`60 seeds × 4 bots`) balance & anti-smash suite (`gambit-balance.test.ts`), widget viewport invariants (`fate-widgets.test.ts`, `visual-invariants.test.ts`), and the comment/catch quality guard (`quality-guard.test.ts`).
+- `npx vitest run`: `19` test files, `297` tests passing, including the OpenUI conformance suites above, a 240-run (`60 seeds × 4 bots`) balance & anti-smash suite (`gambit-balance.test.ts`), widget viewport invariants (`fate-widgets.test.ts`, `visual-invariants.test.ts`), and the comment/catch quality guard (`quality-guard.test.ts`).
 - `npm run build`: transforms `91` modules into `dist/` via Vite (`tsc --noEmit && vite build`).
 - `npm run check:package`: the packed renderer installs, typechecks and draws in an empty project.
 

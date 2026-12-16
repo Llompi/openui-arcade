@@ -114,7 +114,8 @@ describe('standard dialect', () => {
 
     // OptionCards stores its default as soon as it draws, as react-ui's hydrate step does.
     expect(field('mount')).toBe('horse');
-    expect(field('style')).toEqual([]);
+    // Multi-select Chips with no default store nothing, as react-ui's getStoredDefaultValue.
+    expect(field('style')).toBeUndefined();
 
     press(renderer, boxes().find((b) => b.meta?.name === 'perks.tough'));
     press(renderer, boxes().find((b) => b.meta?.name === 'sound.music'));
@@ -152,5 +153,104 @@ describe('standard dialect', () => {
       },
     });
     renderer.dispose();
+  });
+
+  describe('findings from review', () => {
+    const mount = (source: string, complete = true) => {
+      const mounted = mountShowcase();
+      mounted.renderer.setSource(source, complete);
+      mounted.renderer.render(createRecordingCanvas().ctx, TALL, 0);
+      return mounted;
+    };
+    const texts = (renderer: OpenUICanvasRenderer) => drawTexts(renderer).texts;
+
+    it('shows a Modal only while its open binding is true, and hides a bound Callout once false', () => {
+      const closed = mount('root = Stack([m, c])\n$show = false\n$v = false\nm = Modal("Shop", $show, [TextContent("inside")])\nc = Callout("info", "Saved", "x", $v)');
+      expect(texts(closed.renderer)).not.toContain('Shop');
+      expect(texts(closed.renderer)).not.toContain('Saved');
+      const open = mount('root = Stack([m, c])\n$show = true\nm = Modal("Shop", $show, [TextContent("inside")])\nc = Callout("info", "Saved", "x")');
+      expect(texts(open.renderer)).toContain('Shop');
+      expect(texts(open.renderer)).toContain('Saved');
+      const omitted = mount('root = Modal("Shop", null, [TextContent("inside")])');
+      expect(texts(omitted.renderer)).not.toContain('Shop');
+    });
+
+    it('stores Chips and OptionCards defaults in react-ui\'s shapes', () => {
+      const { renderer } = mount(
+        'root = Form("f", Buttons([]), [a, b])\na = OptionCards("one", "single", [OptionCard("x", "X"), OptionCard("y", "Y")], null, ["y"])\nb = Chips("many", "multiple", [ChipItem("p", "P"), ChipItem("q", "Q")], null, "q")',
+      );
+      const view = renderer.getView();
+      expect(view?.getFieldValue('f', 'one')).toBe('y');
+      expect(view?.getFieldValue('f', 'many')).toEqual(['q']);
+    });
+
+    it('keeps slider values on the steps counted from min, inside the range, with no float noise', () => {
+      const { renderer } = mount('root = Form("f", Buttons([]), [a, b])\na = Slider("odd", "discrete", -5, 5, 3, [0])\nb = Slider("fine", "continuous", 0, 1, 0.1, [0.2])');
+      const view = renderer.getView();
+      const [odd, fine] = renderer.getHitBoxes().filter((b) => b.kind === 'slider');
+      press(renderer, odd, 1);
+      expect(view?.getFieldValue('f', 'odd')).toEqual([4]);
+      press(renderer, fine, 0.3);
+      expect(view?.getFieldValue('f', 'fine')).toEqual([0.3]);
+    });
+
+    it('writes a dragged slider to the form once, on release', () => {
+      const { renderer } = mount('root = Form("f", Buttons([]), [Slider("s", "discrete", 0, 10, 1, [0])])');
+      const view = renderer.getView();
+      const box = renderer.getHitBoxes().find((b) => b.kind === 'slider');
+      if (!box) throw new Error('no slider drawn');
+      const y = box.rect.y + box.rect.h / 2;
+      renderer.beginSliderDrag(box.rect.x, y);
+      expect(view?.getFieldValue('f', 's')).toEqual([0]);
+      renderer.updateSliderDrag(box.rect.x + box.rect.w * 0.7);
+      expect(view?.getFieldValue('f', 's')).toEqual([0]);
+      renderer.endSliderDrag();
+      expect(view?.getFieldValue('f', 's')).toEqual([7]);
+    });
+
+    it('ignores clicks on form controls while the program streams, as react-ui disables them', () => {
+      const source = 'root = Form("f", Buttons([]), [CheckBoxGroup("g", [CheckBoxItem("A", "", "a")])])\n';
+      const { renderer } = mount(source, false);
+      press(renderer, renderer.getHitBoxes().find((b) => b.kind === 'toggle'));
+      expect(renderer.getView()?.getFieldValue('f', 'g')).toBeUndefined();
+      renderer.setSource(source, true);
+      renderer.render(createRecordingCanvas().ctx, TALL, 0);
+      press(renderer, renderer.getHitBoxes().find((b) => b.kind === 'toggle'));
+      expect(renderer.getView()?.getFieldValue('f', 'g')).toEqual({ a: true });
+    });
+
+    it('drops items that have no value yet, and duplicate values, as react-ui does', () => {
+      const { renderer } = mount('root = Form("f", Buttons([]), [Select("s", [SelectItem("a", "A"), SelectItem("a", "A again"), SelectItem("", "Blank"), SelectItem("b", "B")])])');
+      const select = () => renderer.getHitBoxes().find((b) => b.kind === 'select');
+      press(renderer, select());
+      press(renderer, select());
+      expect(renderer.getView()?.getFieldValue('f', 's')).toBe('b');
+    });
+
+    it('fetches an image only once its statement has fully arrived', () => {
+      const requested: string[] = [];
+      const globals = globalThis as { Image?: unknown };
+      const originalImage = globals.Image;
+      globals.Image = class {
+        complete = false;
+        naturalWidth = 0;
+        crossOrigin = '';
+        set src(url: string) {
+          requested.push(url);
+        }
+      };
+      try {
+        const source = 'root = Stack([ImageBlock("https://example.com/map.png", "Map")])\n';
+        const { renderer } = mountShowcase();
+        for (let end = 1; end <= source.length; end++) {
+          renderer.setSource(source.slice(0, end), end === source.length);
+          renderer.render(createRecordingCanvas().ctx, TALL, 0);
+        }
+        expect(requested).toEqual(['https://example.com/map.png']);
+        renderer.dispose();
+      } finally {
+        globals.Image = originalImage;
+      }
+    });
   });
 });

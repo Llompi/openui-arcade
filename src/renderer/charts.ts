@@ -539,12 +539,15 @@ export function drawStackedBar(
   const barW = rect.w - 4;
   ctx.fillStyle = theme.borderOuter;
   ctx.fillRect(rect.x, barY, rect.w, 22);
-  let x = rect.x + 2;
+  // Each segment ends at its rounded running total, so rounding never pushes the bar past its frame.
+  let start = 0;
+  let runningTotal = 0;
   for (const s of slices) {
-    const w = Math.round((s.value / total) * barW * t);
+    runningTotal += s.value;
+    const end = Math.round((runningTotal / total) * barW * t);
     ctx.fillStyle = s.color;
-    ctx.fillRect(x, barY + 2, Math.max(0, w - 1), 18);
-    x += w;
+    ctx.fillRect(rect.x + 2 + start, barY + 2, Math.max(0, end - start - 1), 18);
+    start = end;
   }
   drawLegend(ctx, rect, slices, theme);
 }
@@ -569,7 +572,9 @@ export function drawHorizontalBarChart(
   const max = Math.max(1, ...totals);
   const labelW = Math.min(90, Math.round(rect.w * 0.3));
   const plotX = rect.x + labelW;
-  const plotW = rect.w - labelW - 28;
+  // Room after the longest bar for its total, at about 8px a character in the 7px pixel font.
+  const valueW = Math.max(28, ...totals.map((v) => String(Math.round(v)).length * 8 + 6));
+  const plotW = rect.w - labelW - valueW;
   const legendH = series.length > 1 ? 16 : 0;
   const groupH = Math.max(10, Math.floor((rect.h - 8 - legendH) / labels.length));
   const barH = Math.max(3, Math.floor((groupH - 4) / (props.stacked ? 1 : series.length)));
