@@ -1,10 +1,35 @@
-# 🔥 OPENUI ARCADE — Burn The Chatbox (`SILICON GAMBIT`)
+# 🔥 OPENUI ARCADE · Burn The Chatbox (`SILICON GAMBIT`)
 
-**A native HTML5 Canvas 2D pixel-art renderer (`OpenUICanvasRenderer`) for OpenUI Lang (`@openuidev/lang-core`) — with zero DOM UI inside the game canvas — demonstrated by a 5-floor tactical dice roguelike driven by TypeSafe Jev System-1 (`~typesafe/jev-latest`).**  
-Built for **burnthechat.com** — **Renderer (Firestarter) Track**.  
+**A native HTML5 Canvas 2D pixel-art renderer (`OpenUICanvasRenderer`) for OpenUI Lang (`@openuidev/lang-core`) (zero DOM UI inside the game canvas), demonstrated by a 5-floor tactical dice roguelike driven by TypeSafe Jev System-1 (`~typesafe/jev-latest`).**  
+Built for **burnthechat.com** · **Renderer (Firestarter) Track**.  
 **Live Demo (GitHub Pages):** https://llompi.github.io/openui-arcade/
 
 ![Desktop SILICON GAMBIT Combat & Live OpenUI Lang Inspector](docs/screenshots/desktop-silicon-gambit.png)
+
+---
+
+## Spec Conformance (Measured on the Canvas)
+
+Every program goes through `@openuidev/lang-core`'s own runtime, then gets drawn on `<canvas>`. Checked against OpenUI's official 1.0 fixtures (copied unchanged into [`conformance/openui-1.0/`](conformance/openui-1.0/NOTICE.md)):
+
+| Check | Result | Test |
+|---|---|---|
+| Program cases: parse, stream, edit, evaluate, round-trip, validate | **59 of 59 pass** | `conformance.test.ts` |
+| Click and typing cases, run by pressing canvas hitboxes and sending keys | **12 of 12 pass** | `conformance.interactions.test.ts` |
+| Every prefix of every program, streamed one character at a time and drawn at phone size, ends equal to a batch parse | **69 of 69 programs pass** | `streaming-every-prefix.test.ts` |
+| Each fixture drawn at 390x844 and 1280x800 with no console errors | **pass** | `conformance.test.ts` |
+
+`$state`, expressions, `@Set`, `@Reset`, `@Run`, tool calls and form fields all run from canvas clicks and keys. Run it yourself with `npm test`.
+
+---
+
+## Install
+
+```bash
+npm install github:Llompi/openui-arcade
+```
+
+`npm run check:package` packs the renderer, installs it into an empty project, typechecks against the shipped types and draws a program.
 
 ---
 
@@ -34,10 +59,10 @@ flowchart LR
 
 ## Embed `OpenUICanvasRenderer` in Any HTML5 Canvas Game
 
-`src/renderer/` is decoupled from the game demo and exports the library, Zod component schema (`arcadeLibrary`), parser integration, audio synthesizer, and 4 built-in themes (`rpg16`, `crt`, `dmg`, `nes`):
+`src/renderer/` is decoupled from the game demo and ships as the `openui-arcade` package. It exports the library, Zod component schema (`arcadeLibrary`), parser integration, audio synthesizer, and 4 built-in themes (`rpg16`, `crt`, `dmg`, `nes`):
 
 ```ts
-import { OpenUICanvasRenderer, arcadeAudio } from './src/renderer/index.ts';
+import { OpenUICanvasRenderer, arcadeAudio } from 'openui-arcade';
 
 const renderer = new OpenUICanvasRenderer({
   theme: 'rpg16', // 'rpg16' | 'crt' | 'dmg' | 'nes'
@@ -58,6 +83,8 @@ renderer.appendChunk('hp = ProgressBar("ENEMY HP", 21, 35, 10, "danger", true)\n
 // Call inside requestAnimationFrame:
 renderer.render(ctx, { x: 16, y: 16, w: 680, h: 480 }, performance.now());
 ```
+
+Pass `library` to draw your own component set, and `toolProvider` to answer `Query` and `Mutation` tool calls.
 
 ---
 
@@ -113,8 +140,9 @@ The API server answers only the game page on this laptop (`http://localhost:5173
 ## Measured Verification (`npm test` / `npm run build`)
 
 - `npm run typecheck`: `tsc --noEmit` passes with `0` errors.
-- `npx vitest run`: `15` test files, `141` tests passing — including a 240-run (`60 seeds × 4 bots`) balance & anti-smash suite (`gambit-balance.test.ts`), widget viewport invariants (`fate-widgets.test.ts`, `visual-invariants.test.ts`), and the comment/catch quality guard (`quality-guard.test.ts`).
-- `npm run build`: transforms `90` modules into `dist/` via Vite (`tsc --noEmit && vite build`).
+- `npx vitest run`: `18` test files, `285` tests passing, including the OpenUI conformance suites above, a 240-run (`60 seeds × 4 bots`) balance & anti-smash suite (`gambit-balance.test.ts`), widget viewport invariants (`fate-widgets.test.ts`, `visual-invariants.test.ts`), and the comment/catch quality guard (`quality-guard.test.ts`).
+- `npm run build`: transforms `91` modules into `dist/` via Vite (`tsc --noEmit && vite build`).
+- `npm run check:package`: the packed renderer installs, typechecks and draws in an empty project.
 
 ---
 

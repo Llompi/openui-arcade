@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rewriteRelativeImportExtensions": true,
+    "outDir": "lib",
+    "rootDir": "src/renderer",
+    "types": []
+  },
+  "include": ["src/renderer"],
+  "exclude": ["src/renderer/__tests__"]
+}
