@@ -1,11 +1,14 @@
 import { drawPixelText, measureTextWidth, resolveTone, type ToneName } from './pixelDraw.ts';
 import type {
   BarChartProps,
+  ChartSlice,
   GaugeProps,
   LineChartProps,
+  PieChartProps,
   ProgressBarProps,
   RadarChartProps,
   Rect,
+  ScatterChartProps,
   ThemePalette,
 } from './types.ts';
 
@@ -38,6 +41,27 @@ function safeSeries(series: unknown): Array<{ label: string; values: number[]; c
     });
   }
   return out;
+}
+
+function seriesColor(theme: ThemePalette, series: { color?: string }, index: number): string {
+  return series.color ?? theme.chartPalette[index % theme.chartPalette.length];
+}
+
+/** One row of colour keys along the bottom edge of a chart. */
+function drawLegend(
+  ctx: CanvasRenderingContext2D,
+  rect: Rect,
+  entries: Array<{ label: string; color?: string }>,
+  theme: ThemePalette,
+): void {
+  let lx = Math.round(rect.x + 8);
+  const ly = Math.round(rect.y + rect.h - 12);
+  for (let i = 0; i < entries.length && lx < rect.x + rect.w - 20; i++) {
+    ctx.fillStyle = seriesColor(theme, entries[i], i);
+    ctx.fillRect(lx, ly, 8, 8);
+    drawPixelText(ctx, entries[i].label.slice(0, 12), lx + 11, ly, theme.textMuted, 7, theme.fontFamily);
+    lx += Math.min(120, entries[i].label.slice(0, 12).length * 7 + 24);
+  }
 }
 
 export function drawProgressBar(
@@ -202,7 +226,9 @@ export function drawBarChart(
   const series = safeSeries(props.series);
   if (labels.length === 0 || series.length === 0) return;
 
-  const allVals = series.flatMap((s) => s.values).filter((v) => Number.isFinite(v));
+  const allVals = props.stacked
+    ? labels.map((_, i) => series.reduce((sum, ser) => sum + Math.max(0, ser.values[i] ?? 0), 0))
+    : series.flatMap((s) => s.values).filter((v) => Number.isFinite(v));
   const maxVal = Math.max(1, props.maxValue ?? Math.max(1, ...allVals, 1));
   const topOffset = props.title ? 24 : 10;
   const legendOffset = series.length > 1 ? 14 : 0;
@@ -222,15 +248,24 @@ export function drawBarChart(
     const gx = plotX + i * groupW;
     const padGroup = Math.max(4, groupW * 0.16);
     const availBarW = Math.max(4, groupW - padGroup * 2);
-    const barW = Math.max(3, availBarW / series.length);
+    const barW = Math.max(3, availBarW / (props.stacked ? 1 : series.length));
 
-    for (let s = 0; s < series.length; s++) {
+    if (props.stacked) {
+      let stackTop = plotY + plotH;
+      for (let s = 0; s < series.length; s++) {
+        const bh = Math.round((Math.max(0, series[s].values[i] ?? 0) / maxVal) * plotH * t);
+        stackTop -= bh;
+        ctx.fillStyle = seriesColor(theme, series[s], s);
+        ctx.fillRect(Math.round(gx + padGroup), stackTop, Math.max(2, Math.floor(barW - 2)), bh);
+      }
+    }
+    for (let s = 0; s < (props.stacked ? 0 : series.length); s++) {
       const val = Math.max(0, series[s].values[i] ?? 0);
       const bh = Math.round((val / maxVal) * plotH * t);
       const bx = Math.round(gx + padGroup + s * barW);
       const by = Math.round(plotY + plotH - bh);
       const bw = Math.max(2, Math.floor(barW - 2));
-      ctx.fillStyle = series[s].color ?? theme.chartPalette[s % theme.chartPalette.length];
+      ctx.fillStyle = seriesColor(theme, series[s], s);
       ctx.fillRect(bx, by, bw, bh);
       if (bh > 8 && bw >= 12) {
         drawPixelText(ctx, String(Math.round(val)), bx + bw / 2, Math.max(plotY, by - 11), theme.text, 7, theme.fontFamily, 'center');
@@ -249,17 +284,7 @@ export function drawBarChart(
     );
   }
 
-  if (series.length > 1) {
-    let lx = plotX;
-    const ly = Math.round(rect.y + rect.h - 12);
-    for (let s = 0; s < series.length; s++) {
-      const color = series[s].color ?? theme.chartPalette[s % theme.chartPalette.length];
-      ctx.fillStyle = color;
-      ctx.fillRect(lx, ly, 8, 8);
-      drawPixelText(ctx, series[s].label.slice(0, 12), lx + 11, ly, theme.textMuted, 7, theme.fontFamily);
-      lx += Math.min(120, series[s].label.length * 7 + 24);
-    }
-  }
+  if (series.length > 1) drawLegend(ctx, rect, series, theme);
 }
 
 export function drawLineChart(
@@ -300,7 +325,7 @@ export function drawLineChart(
   const visibleCount = Math.max(1, Math.ceil(labels.length * t));
 
   for (let s = 0; s < series.length; s++) {
-    const color = series[s].color ?? theme.chartPalette[s % theme.chartPalette.length];
+    const color = seriesColor(theme, series[s], s);
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
@@ -315,6 +340,14 @@ export function drawLineChart(
       else ctx.lineTo(px, py);
     }
     ctx.stroke();
+    if (props.fill && pts.length > 1) {
+      ctx.lineTo(pts[pts.length - 1].x, plotY + plotH);
+      ctx.lineTo(pts[0].x, plotY + plotH);
+      ctx.closePath();
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
     ctx.restore();
 
     ctx.fillStyle = color;
@@ -327,6 +360,7 @@ export function drawLineChart(
     const lx = Math.round(plotX + i * stepX);
     drawPixelText(ctx, labels[i].slice(0, 6), lx, plotY + plotH + 5, theme.textMuted, 8, theme.fontFamily, 'center');
   }
+  if (series.length > 1) drawLegend(ctx, rect, series, theme);
 }
 
 export function drawRadarChart(
@@ -386,7 +420,7 @@ export function drawRadarChart(
 
   // Data polygons
   for (let s = 0; s < series.length; s++) {
-    const color = series[s].color ?? theme.chartPalette[s % theme.chartPalette.length];
+    const color = seriesColor(theme, series[s], s);
     ctx.beginPath();
     for (let i = 0; i < axes.length; i++) {
       const ang = -Math.PI / 2 + (i * Math.PI * 2) / axes.length;
@@ -406,4 +440,190 @@ export function drawRadarChart(
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** The colour of slice `index`, and the slices' total, for the share charts below. */
+function shares(props: { slices: ChartSlice[] }, theme: ThemePalette) {
+  const slices = (Array.isArray(props.slices) ? props.slices : []).map((s, i) => ({
+    label: String(s.label ?? ''),
+    value: Math.max(0, Number.isFinite(s.value) ? s.value : 0),
+    color: theme.chartPalette[i % theme.chartPalette.length],
+  }));
+  return { slices, total: slices.reduce((sum, s) => sum + s.value, 0) };
+}
+
+/**
+ * A pie drawn as a grid of square pixels, each coloured by the slice its angle falls in,
+ * so it keeps the hard edges of the rest of the arcade.
+ */
+export function drawPieChart(
+  ctx: CanvasRenderingContext2D,
+  rect: Rect,
+  props: PieChartProps,
+  theme: ThemePalette,
+  animT = 1,
+): void {
+  const { slices, total } = shares(props, theme);
+  if (rect.w <= 24 || rect.h <= 24 || total <= 0) return;
+  const t = clampAnim(animT);
+  const legendH = 16;
+  const radius = Math.max(16, Math.floor(Math.min(rect.w / 2 - 8, (rect.h - legendH - 8) / (props.semi ? 1 : 2))));
+  const cx = Math.round(rect.x + rect.w / 2);
+  const cy = Math.round(props.semi ? rect.y + 4 + radius : rect.y + 4 + radius);
+  const hole = props.donut ? radius * 0.55 : 0;
+  const sweep = (props.semi ? Math.PI : Math.PI * 2) * t;
+  const start = props.semi ? Math.PI : -Math.PI / 2;
+  const px = 3;
+  for (let dy = -radius; dy <= (props.semi ? 0 : radius); dy += px) {
+    for (let dx = -radius; dx <= radius; dx += px) {
+      const dist = Math.hypot(dx, dy);
+      if (dist > radius || dist < hole) continue;
+      let angle = Math.atan2(dy, dx) - start;
+      while (angle < 0) angle += Math.PI * 2;
+      const span = props.semi ? Math.PI : Math.PI * 2;
+      if (angle > sweep) continue;
+      let acc = 0;
+      const at = (angle / span) * total;
+      const slice = slices.find((s) => (acc += s.value) >= at) ?? slices[slices.length - 1];
+      ctx.fillStyle = slice.color;
+      ctx.fillRect(cx + dx, cy + dy, px, px);
+    }
+  }
+  drawLegend(ctx, rect, slices.map((s) => ({ label: `${s.label} ${Math.round((s.value / total) * 100)}%`, color: s.color })), theme);
+}
+
+/** Concentric pixel rings, one per slice, each filled to its share of the largest. */
+export function drawRadialChart(
+  ctx: CanvasRenderingContext2D,
+  rect: Rect,
+  props: { slices: ChartSlice[] },
+  theme: ThemePalette,
+  animT = 1,
+): void {
+  const { slices } = shares(props, theme);
+  if (rect.w <= 24 || rect.h <= 24 || slices.length === 0) return;
+  const t = clampAnim(animT);
+  const max = Math.max(1, ...slices.map((s) => s.value));
+  const outer = Math.max(20, Math.floor(Math.min(rect.w / 2 - 8, (rect.h - 24) / 2)));
+  const cx = Math.round(rect.x + rect.w / 2);
+  const cy = Math.round(rect.y + 4 + outer);
+  const ring = Math.max(4, Math.floor((outer * 0.8) / slices.length));
+  const px = 3;
+  for (let dy = -outer; dy <= outer; dy += px) {
+    for (let dx = -outer; dx <= outer; dx += px) {
+      const dist = Math.hypot(dx, dy);
+      const index = Math.floor((outer - dist) / ring);
+      if (dist > outer || index < 0 || index >= slices.length || (outer - dist) % ring > ring - 2) continue;
+      let angle = Math.atan2(dy, dx) + Math.PI / 2;
+      if (angle < 0) angle += Math.PI * 2;
+      const filled = angle <= (slices[index].value / max) * Math.PI * 2 * t;
+      ctx.fillStyle = filled ? slices[index].color : theme.panelBgAlt;
+      ctx.fillRect(cx + dx, cy + dy, px, px);
+    }
+  }
+  drawLegend(ctx, rect, slices, theme);
+}
+
+/** One bar split into each slice's share of the whole. */
+export function drawStackedBar(
+  ctx: CanvasRenderingContext2D,
+  rect: Rect,
+  props: { slices: ChartSlice[] },
+  theme: ThemePalette,
+  animT = 1,
+): void {
+  const { slices, total } = shares(props, theme);
+  if (rect.w <= 24 || total <= 0) return;
+  const t = clampAnim(animT);
+  const barY = rect.y + 4;
+  const barW = rect.w - 4;
+  ctx.fillStyle = theme.borderOuter;
+  ctx.fillRect(rect.x, barY, rect.w, 22);
+  let x = rect.x + 2;
+  for (const s of slices) {
+    const w = Math.round((s.value / total) * barW * t);
+    ctx.fillStyle = s.color;
+    ctx.fillRect(x, barY + 2, Math.max(0, w - 1), 18);
+    x += w;
+  }
+  drawLegend(ctx, rect, slices, theme);
+}
+
+/** Bars running left to right, one group per label. */
+export function drawHorizontalBarChart(
+  ctx: CanvasRenderingContext2D,
+  rect: Rect,
+  props: BarChartProps,
+  theme: ThemePalette,
+  animT = 1,
+): void {
+  const labels = safeLabels(props.labels);
+  const series = safeSeries(props.series);
+  if (rect.w <= 40 || labels.length === 0 || series.length === 0) return;
+  const t = clampAnim(animT);
+  const totals = labels.map((_, i) =>
+    props.stacked
+      ? series.reduce((sum, s) => sum + Math.max(0, s.values[i] ?? 0), 0)
+      : Math.max(0, ...series.map((s) => s.values[i] ?? 0)),
+  );
+  const max = Math.max(1, ...totals);
+  const labelW = Math.min(90, Math.round(rect.w * 0.3));
+  const plotX = rect.x + labelW;
+  const plotW = rect.w - labelW - 28;
+  const legendH = series.length > 1 ? 16 : 0;
+  const groupH = Math.max(10, Math.floor((rect.h - 8 - legendH) / labels.length));
+  const barH = Math.max(3, Math.floor((groupH - 4) / (props.stacked ? 1 : series.length)));
+  for (let i = 0; i < labels.length; i++) {
+    const gy = rect.y + 4 + i * groupH;
+    drawPixelText(ctx, labels[i].slice(0, 12), rect.x, gy + Math.max(0, groupH / 2 - 6), theme.textMuted, 8, theme.fontFamily);
+    let stackX = plotX;
+    for (let s = 0; s < series.length; s++) {
+      const w = Math.round((Math.max(0, series[s].values[i] ?? 0) / max) * plotW * t);
+      const by = props.stacked ? gy : gy + s * barH;
+      ctx.fillStyle = seriesColor(theme, series[s], s);
+      ctx.fillRect(props.stacked ? stackX : plotX, by, w, barH - 1);
+      if (props.stacked) stackX += w;
+    }
+    drawPixelText(ctx, String(Math.round(totals[i])), plotX + Math.round((totals[i] / max) * plotW * t) + 4, gy + Math.max(0, groupH / 2 - 6), theme.text, 7, theme.fontFamily);
+  }
+  if (series.length > 1) drawLegend(ctx, rect, series, theme);
+}
+
+/** Each dataset's points as square pixels on a framed plot. */
+/** Side of a scatter point in pixels, also the gap kept between points and the axes. */
+const SCATTER_DOT = 8;
+
+export function drawScatterChart(
+  ctx: CanvasRenderingContext2D,
+  rect: Rect,
+  props: ScatterChartProps,
+  theme: ThemePalette,
+  animT = 1,
+): void {
+  const datasets = Array.isArray(props.datasets) ? props.datasets : [];
+  const points = datasets.flatMap((d) => d.points).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (rect.w <= 40 || rect.h <= 40 || points.length === 0) return;
+  const t = clampAnim(animT);
+  const minX = Math.min(...points.map((p) => p.x));
+  const maxX = Math.max(minX + 1, ...points.map((p) => p.x));
+  const minY = Math.min(...points.map((p) => p.y));
+  const maxY = Math.max(minY + 1, ...points.map((p) => p.y));
+  const plot = { x: rect.x + 14, y: rect.y + 6, w: rect.w - 22, h: rect.h - 44 };
+  ctx.fillStyle = theme.borderInner;
+  ctx.fillRect(plot.x, plot.y + plot.h, plot.w, 2);
+  ctx.fillRect(plot.x - 2, plot.y, 2, plot.h + 2);
+  datasets.forEach((d, s) => {
+    ctx.fillStyle = theme.chartPalette[s % theme.chartPalette.length];
+    const shown = Math.ceil(d.points.length * t);
+    for (const p of d.points.slice(0, shown)) {
+      const x = plot.x + SCATTER_DOT + Math.round(((p.x - minX) / (maxX - minX)) * (plot.w - SCATTER_DOT * 3));
+      const y = plot.y + plot.h - SCATTER_DOT * 2 - Math.round(((p.y - minY) / (maxY - minY)) * (plot.h - SCATTER_DOT * 3));
+      ctx.fillRect(x, y, SCATTER_DOT, SCATTER_DOT);
+    }
+  });
+  if (props.xLabel) {
+    drawPixelText(ctx, props.xLabel, plot.x + plot.w, plot.y + plot.h + 5, theme.textMuted, 7, theme.fontFamily, 'right');
+  }
+  if (props.yLabel) drawPixelText(ctx, props.yLabel, plot.x + 2, plot.y, theme.textMuted, 7, theme.fontFamily);
+  drawLegend(ctx, rect, datasets, theme);
 }

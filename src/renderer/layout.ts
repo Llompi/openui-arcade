@@ -76,6 +76,27 @@ function fontForVariant(variant?: string): number {
   }
 }
 
+/** Places items of the given widths left to right, wrapping to a new row when one won't fit. */
+function flowRects(widths: number[], availWidth: number, itemH: number, gap: number): Rect[] {
+  const rects: Rect[] = [];
+  let cx = 0;
+  let cy = 0;
+  for (const raw of widths) {
+    const itemW = Math.min(availWidth, Math.round(raw));
+    if (cx > 0 && cx + itemW > availWidth) {
+      cx = 0;
+      cy += itemH + gap;
+    }
+    rects.push({ x: cx, y: cy, w: itemW, h: itemH });
+    cx += itemW + gap;
+  }
+  return rects;
+}
+
+function flowHeight(rects: Rect[]): number {
+  return rects.reduce((bottom, r) => Math.max(bottom, r.y + r.h), 0);
+}
+
 export function layoutElement(
   raw: unknown,
   x: number,
@@ -119,6 +140,10 @@ export function layoutElement(
           'BarChart',
           'LineChart',
           'RadarChart',
+          'HorizontalBarChart',
+          'PieChart',
+          'RadialChart',
+          'ScatterChart',
           'Table',
           'Card',
           'TarotHand',
@@ -323,20 +348,82 @@ export function layoutElement(
       return { id, element: el, rect: { x, y, w, h: 48 }, children: [] };
     }
 
-    case 'Toggle':
+    case 'Toggle': {
+      return { id, element: el, rect: { x, y, w, h: props.hint ? 46 : 34 }, children: [] };
+    }
+
     case 'Select': {
       return { id, element: el, rect: { x, y, w, h: 34 }, children: [] };
     }
 
     case 'Input': {
-      const hasLabel = Boolean(props.label);
-      return { id, element: el, rect: { x, y, w, h: hasLabel ? 52 : 34 }, children: [] };
+      const labelH = props.label ? 18 : 0;
+      const extraRows = Math.max(0, asNumber(props.rows, 1) - 1);
+      return { id, element: el, rect: { x, y, w, h: labelH + 34 + extraRows * 14 }, children: [] };
     }
 
     case 'ChoiceList': {
       const opts = asArray<Record<string, unknown>>(props.options);
-      const h = Math.max(36, opts.length * 40 + (opts.length > 0 ? (opts.length - 1) * 6 : 0));
-      return { id, element: el, rect: { x, y, w, h }, children: [] };
+      if (props.look === 'chips') {
+        const chipRects = flowRects(
+          opts.map((o) => measureTextWidth(lc.ctx, asString(o.label), 9, ff) + 24),
+          w,
+          26,
+          6,
+        );
+        return { id, element: el, rect: { x, y, w, h: flowHeight(chipRects) }, children: [], extra: { chipRects } };
+      }
+      const itemH = props.look === 'cards' ? 46 : 40;
+      const h = Math.max(36, opts.length * itemH + (opts.length > 0 ? (opts.length - 1) * 6 : 0));
+      return { id, element: el, rect: { x, y, w, h }, children: [], extra: { itemH } };
+    }
+
+    case 'TagRow': {
+      const tags = asArray<Record<string, unknown>>(props.tags);
+      const tagRects = flowRects(
+        tags.map((t) => Math.max(48, measureTextWidth(lc.ctx, asString(t.label), 9, ff) + 18)),
+        w,
+        22,
+        6,
+      );
+      return { id, element: el, rect: { x, y, w, h: flowHeight(tagRects) }, children: [], extra: { tagRects } };
+    }
+
+    case 'PixelImage': {
+      const caption = asString(props.caption);
+      const frameH = Math.min(150, Math.max(64, Math.round(w * 0.5)));
+      return { id, element: el, rect: { x, y, w, h: frameH + (caption ? 16 : 0) }, children: [] };
+    }
+
+    case 'ListRow': {
+      return { id, element: el, rect: { x, y, w, h: props.subtitle ? 40 : 28 }, children: [] };
+    }
+
+    case 'KeyValueRow': {
+      return { id, element: el, rect: { x, y, w, h: 22 }, children: [] };
+    }
+
+    case 'HorizontalBarChart': {
+      const labels = asArray(props.labels).length;
+      const series = Math.max(1, asArray(props.series).length);
+      const groupH = props.stacked ? 18 : Math.max(18, series * 8 + 4);
+      return { id, element: el, rect: { x, y, w, h: 10 + labels * groupH + (series > 1 ? 18 : 0) }, children: [] };
+    }
+
+    case 'PieChart': {
+      return { id, element: el, rect: { x, y, w, h: props.semi ? 120 : 190 }, children: [] };
+    }
+
+    case 'RadialChart': {
+      return { id, element: el, rect: { x, y, w, h: 190 }, children: [] };
+    }
+
+    case 'StackedBar': {
+      return { id, element: el, rect: { x, y, w, h: 46 }, children: [] };
+    }
+
+    case 'ScatterChart': {
+      return { id, element: el, rect: { x, y, w, h: 190 }, children: [] };
     }
 
     case 'Tabs': {

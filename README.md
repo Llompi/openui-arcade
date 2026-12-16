@@ -18,6 +18,7 @@ Every program goes through `@openuidev/lang-core`'s own runtime, then gets drawn
 | Click and typing cases, run by pressing canvas hitboxes and sending keys | **12 of 12 pass** | `conformance.interactions.test.ts` |
 | Every prefix of every program, streamed one character at a time and drawn at phone size, ends equal to a batch parse | **69 of 69 programs pass** | `streaming-every-prefix.test.ts` |
 | Each fixture drawn at 390x844 and 1280x800 with no console errors | **pass** | `conformance.test.ts` |
+| OpenUI's standard library (`@openuidev/react-ui`): all **82 of 82** components evaluate and draw, streamed and whole, with form values stored in the same shape as React | **pass** | `standard.test.ts` |
 
 `$state`, expressions, `@Set`, `@Reset`, `@Run`, tool calls and form fields all run from canvas clicks and keys. Run it yourself with `npm test`.
 
@@ -86,9 +87,25 @@ renderer.render(ctx, { x: 16, y: 16, w: 680, h: 480 }, performance.now());
 
 Pass `library` to draw your own component set, and `toolProvider` to answer `Query` and `Mutation` tool calls.
 
+### Draw programs written for OpenUI's standard library
+
+Set `dialect: 'standard'` and the renderer reads OpenUI's standard library, the same 82 components, signatures and `$binding`s as `@openuidev/react-ui`. A program an LLM wrote for the React renderer draws on the canvas unchanged:
+
+```ts
+const renderer = new OpenUICanvasRenderer({ dialect: 'standard', onAction: (event) => console.log(event.formState) });
+renderer.setSource('root = Card([CardHeader("Party"), PieChart(["Fire", "Ice"], [3, 2], "donut")])', true);
+```
+
+`standardLibrary.prompt()` gives the system prompt for it. [`examples/standard-showcase.oui`](examples/standard-showcase.oui) uses every component. A few draw differently from React, on purpose:
+
+- `EditableTable` draws read-only.
+- `Modal` draws in place, as a card, rather than over the page.
+- Images draw pixelated. They load with CORS so the host canvas stays readable for screenshots and recording. Before an image loads, or where its server doesn't allow CORS, a pixel landscape and the alt text stand in.
+- `Icon` draws one pixel-font glyph for common Lucide names, and a diamond for the rest.
+
 ---
 
-## OpenUI Component Coverage (31 Native Canvas 2D Components)
+## OpenUI Component Coverage (31 Native Canvas 2D Components, plus all 82 standard ones)
 
 | Category | Components | Native Canvas 2D Features |
 |---|---|---|
@@ -140,7 +157,7 @@ The API server answers only the game page on this laptop (`http://localhost:5173
 ## Measured Verification (`npm test` / `npm run build`)
 
 - `npm run typecheck`: `tsc --noEmit` passes with `0` errors.
-- `npx vitest run`: `18` test files, `285` tests passing, including the OpenUI conformance suites above, a 240-run (`60 seeds × 4 bots`) balance & anti-smash suite (`gambit-balance.test.ts`), widget viewport invariants (`fate-widgets.test.ts`, `visual-invariants.test.ts`), and the comment/catch quality guard (`quality-guard.test.ts`).
+- `npx vitest run`: `19` test files, `290` tests passing, including the OpenUI conformance suites above, a 240-run (`60 seeds × 4 bots`) balance & anti-smash suite (`gambit-balance.test.ts`), widget viewport invariants (`fate-widgets.test.ts`, `visual-invariants.test.ts`), and the comment/catch quality guard (`quality-guard.test.ts`).
 - `npm run build`: transforms `91` modules into `dist/` via Vite (`tsc --noEmit && vite build`).
 - `npm run check:package`: the packed renderer installs, typechecks and draws in an empty project.
 

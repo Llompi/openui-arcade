@@ -18,4 +18,11 @@ const ctx = new Proxy({}, {
 }) as unknown as CanvasRenderingContext2D;
 renderer.render(ctx, { x: 0, y: 0, w: 390, h: 844 }, 0);
 if (!drawn.some((text) => text.includes('VOLT SENTINEL'))) throw new Error('header not drawn: ' + drawn.join('|'));
+
+// The standard dialect: a program written for @openuidev/react-ui draws unchanged.
+const standard = new OpenUICanvasRenderer({ dialect: 'standard' });
+standard.setSource('root = Card([CardHeader("Party"), PieChart(["Fire", "Ice"], [3, 2], "donut")])', true);
+drawn.length = 0;
+standard.render(ctx, { x: 0, y: 0, w: 390, h: 844 }, 0);
+if (!drawn.includes('Party') || drawn.some((text) => text.startsWith('['))) throw new Error('standard program not drawn: ' + drawn.join('|'));
 console.log('OK, drew', drawn.length, 'text runs');

@@ -156,6 +156,8 @@ export interface BarChartProps {
   labels: string[];
   series: ChartSeries[];
   maxValue?: number;
+  /** Series stack on one bar per label instead of standing side by side. */
+  stacked?: boolean;
 }
 
 export interface LineChartProps {
@@ -164,6 +166,8 @@ export interface LineChartProps {
   series: ChartSeries[];
   minValue?: number;
   maxValue?: number;
+  /** Shade the area under each line (the standard library's AreaChart). */
+  fill?: boolean;
 }
 
 export interface RadarChartProps {
@@ -171,6 +175,25 @@ export interface RadarChartProps {
   axes: string[];
   series: ChartSeries[];
   maxValue?: number;
+}
+
+/** One labelled share of a whole: a pie slice, a radial ring or a stacked-bar segment. */
+export interface ChartSlice {
+  label: string;
+  value: number;
+}
+
+export interface PieChartProps {
+  slices: ChartSlice[];
+  donut?: boolean;
+  /** Draw the top half only. */
+  semi?: boolean;
+}
+
+export interface ScatterChartProps {
+  datasets: Array<{ label: string; points: Array<{ x: number; y: number }> }>;
+  xLabel?: string;
+  yLabel?: string;
 }
 
 export interface GaugeProps {
@@ -248,8 +271,36 @@ export interface RendererInputState {
   choices: Record<string, number>;
 }
 
+/**
+ * How a translated standard-library control reads and writes its value. The value lives in
+ * the runtime (a form field, or a $variable when `value` is bound), as in the React renderer.
+ */
+export interface ControlBinding {
+  /** The field name, as in the standard component's `name` prop. */
+  name: string;
+  /** The standard `value` prop: a $binding makes the control read and write that variable. */
+  value: unknown;
+  /** Passed to setFieldValue; React's standard controls pass none except Chips and OptionCards. */
+  componentType?: string;
+  /** What the control shows while nothing is stored. */
+  defaultValue?: unknown;
+  /** CheckBoxGroup and SwitchGroup: this toggle's key in the group's record. */
+  itemKey?: string;
+  /** Option values in drawn order, for Select, RadioGroup, Chips and OptionCards. */
+  values?: string[];
+  multiple?: boolean;
+  /** Chips and OptionCards store their default once streaming ends, as React's do. */
+  storeDefault?: boolean;
+}
+
 export interface CanvasRendererOptions {
-  /** The component library programs are parsed and evaluated against. Defaults to Arcade's. */
+  /**
+   * Which component set programs are written against. 'arcade' (the default) is this
+   * renderer's own pixel components; 'standard' is OpenUI's standard library (the 82
+   * components of @openuidev/react-ui), drawn in pixel art with the same signatures.
+   */
+  dialect?: 'arcade' | 'standard';
+  /** The component library programs are parsed and evaluated against. Defaults to the dialect's. */
   library?: Library;
   /** Tools that Query and Mutation statements call. */
   toolProvider?: ToolProviderInput;

@@ -3,9 +3,14 @@ export { OpenUICanvasRenderer, type ChartDrawHooks } from './canvasRenderer.ts';
 export {
   drawBarChart,
   drawGauge,
+  drawHorizontalBarChart,
   drawLineChart,
+  drawPieChart,
   drawProgressBar,
   drawRadarChart,
+  drawRadialChart,
+  drawScatterChart,
+  drawStackedBar,
   resolveToneColor,
 } from './charts.ts';
 export {
@@ -46,5 +51,6 @@ export {
   SlotBoard,
   TarotHand,
 } from './spec.ts';
+export { standardLibrary, standardLibrarySpec, translateStandard } from './standard/index.ts';
 export { getTheme, THEMES } from './themes.ts';
 export type * from './types.ts';
