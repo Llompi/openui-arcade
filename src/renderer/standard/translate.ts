@@ -103,9 +103,6 @@ function binding(props: Props, extra: Partial<ControlBinding> = {}): ControlBind
   return { name: text(props.name), value: props.value, ...extra };
 }
 
-/** No image is fetched while its statement streams, so a half-written URL is never requested. */
-const imageSrc = (el: ElementNode, src: unknown) => (el.partial ? '' : text(src));
-
 function calloutHidden(p: Props): boolean {
   const visible = currentReadBinding('visible', p.visible);
   return visible.isReactive && !isTrue(visible.value);
@@ -185,13 +182,13 @@ const TRANSLATORS: Record<string, (el: ElementNode, p: Props) => unknown> = {
   Callout: (el, p) =>
     calloutHidden(p) ? null : node(el, 'Callout', { title: text(p.title), message: text(p.description), tone: TONES[text(p.variant)] }),
   TextCallout: (el, p) => node(el, 'Callout', { title: text(p.title), message: text(p.description), tone: TONES[text(p.variant)] }),
-  Image: (el, p) => node(el, 'PixelImage', { src: imageSrc(el, p.src), alt: text(p.alt) }),
-  ImageBlock: (el, p) => node(el, 'PixelImage', { src: imageSrc(el, p.src), alt: text(p.alt) }),
+  Image: (el, p) => node(el, 'PixelImage', { src: text(p.src), alt: text(p.alt) }),
+  ImageBlock: (el, p) => node(el, 'PixelImage', { src: text(p.src), alt: text(p.alt) }),
   ImageGallery: (el, p) =>
     node(el, 'Row', {
       children: list(p.images).map((img, i) => {
         const r = record(img);
-        return node(el, 'PixelImage', { src: imageSrc(el, r.src), alt: text(r.alt), caption: text(r.details) }, `img${i}`);
+        return node(el, 'PixelImage', { src: text(r.src), alt: text(r.alt), caption: text(r.details) }, `img${i}`);
       }),
     }),
   CodeBlock: (el, p) =>
@@ -339,7 +336,7 @@ const TRANSLATORS: Record<string, (el: ElementNode, p: Props) => unknown> = {
               index: p.variant === 'number' ? i + 1 : undefined,
               title: text(item.props.title),
               subtitle: text(item.props.subtitle),
-              image: imageSrc(item, record(item.props.image).src) || undefined,
+              image: text(record(item.props.image).src) || undefined,
               actionLabel: item.props.actionLabel,
               action: item.props.action,
             },
@@ -354,9 +351,9 @@ const TRANSLATORS: Record<string, (el: ElementNode, p: Props) => unknown> = {
   Text: (el, p) => textLines(el, text(p.value), text(p.subtext), 't'),
   BoldText: (el, p) => textLines(el, text(p.value), text(p.subtext), 'b', true),
   IconText: (el, p) => textLines(el, `${iconGlyph(p.icon)} ${text(p.title)}`, text(p.subtitle), 'i', Boolean(p.bold)),
-  ImageText: (el, p) => node(el, 'ListRow', { title: text(p.title), subtitle: text(p.subtitle), image: imageSrc(el, p.src) }),
+  ImageText: (el, p) => node(el, 'ListRow', { title: text(p.title), subtitle: text(p.subtitle), image: text(p.src) }),
   ImageTextLarge: (el, p) =>
-    stack(el, [node(el, 'PixelImage', { src: imageSrc(el, p.src), alt: text(p.alt) }, 'img'), textLines(el, text(p.title), text(p.subtitle), 'txt', Boolean(p.bold))], 'large', 6),
+    stack(el, [node(el, 'PixelImage', { src: text(p.src), alt: text(p.alt) }, 'img'), textLines(el, text(p.title), text(p.subtitle), 'txt', Boolean(p.bold))], 'large', 6),
   MetricIndicatorInline: (el, p) =>
     node(el, 'StatCard', { label: text(p.subtext), value: text(p.value), delta: trendText(p.trend) || undefined, tone: trendTone(p.trend) }),
   MetricIndicatorWithStrikethrough: (el, p) =>
@@ -372,7 +369,7 @@ const TRANSLATORS: Record<string, (el: ElementNode, p: Props) => unknown> = {
     node(el, 'Card', {
       variant: p.bgColor === 'gray' ? 'sunk' : undefined,
       children: [
-        p.bgImageSrc ? node(el, 'PixelImage', { src: imageSrc(el, p.bgImageSrc), alt: text(p.bgImageAlt) }, 'bg') : null,
+        p.bgImageSrc ? node(el, 'PixelImage', { src: text(p.bgImageSrc), alt: text(p.bgImageAlt) }, 'bg') : null,
         isElementNode(p.title) ? translateValue(p.title) : node(el, 'TextContent', { text: text(p.title), variant: 'subtitle' }, 'title'),
         p.body ? node(el, 'TextContent', { text: text(p.body) }, 'body') : null,
       ].filter(Boolean),
@@ -386,7 +383,7 @@ const TRANSLATORS: Record<string, (el: ElementNode, p: Props) => unknown> = {
   VisualCardItem: (el, p) =>
     node(el, 'Card', {
       children: [
-        p.bgImageSrc ? node(el, 'PixelImage', { src: imageSrc(el, p.bgImageSrc), alt: text(p.bgImageAlt) }, 'bg') : null,
+        p.bgImageSrc ? node(el, 'PixelImage', { src: text(p.bgImageSrc), alt: text(p.bgImageAlt) }, 'bg') : null,
         translateValue(p.tag),
         translateValue(p.body),
       ].filter(Boolean),

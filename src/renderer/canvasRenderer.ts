@@ -184,6 +184,19 @@ function withCustomParams(plan: ActionPlan, extra: Record<string, unknown>): Act
   };
 }
 
+/** The picture icon drawn in an image frame until its picture loads: a frame with a sun and two hills. */
+const PICTURE_ICON = [
+  '############',
+  '#..........#',
+  '#.......##.#',
+  '#.......##.#',
+  '#..........#',
+  '#...#......#',
+  '#..###..#..#',
+  '#.#####.##.#',
+  '############',
+];
+
 /**
  * Draws one OpenUI Lang program on a canvas. Parsing, state, expressions, bindings, forms,
  * queries and actions run in lang-core's renderer runtime, driven the way lang-core's headless
@@ -210,7 +223,7 @@ export class OpenUICanvasRenderer {
   private hitBoxes: HitBox[] = [];
   private inputs = new Map<string, CanvasInput>();
   private images = new Map<string, HTMLImageElement>();
-  /** Each loaded image shrunk to a quarter of its drawn size, keyed by src and size, so it is scaled once. */
+  /** Each loaded image shrunk into chunky pixels for its drawn size, keyed by src and size, so it is scaled once. */
   private pixelatedImages = new Map<string, HTMLCanvasElement>();
   /** A bound slider's value while it is dragged; written to the form once, on release, as react-ui does. */
   private sliderDragValue: number | null = null;
@@ -1242,7 +1255,7 @@ export class OpenUICanvasRenderer {
         if (offScreen) return;
         const caption = asString(props.caption);
         const frame: Rect = { ...rect, h: rect.h - (caption ? 16 : 0) };
-        this.drawPixelImage(ctx, frame, asString(props.src), asString(props.alt, 'IMAGE'));
+        this.drawPixelImage(ctx, frame, asString(props.src), asString(props.alt, 'IMAGE'), !el.partial);
         if (caption) {
           drawFittedPixelText(ctx, caption, rect.x, frame.y + frame.h + 4, rect.w, this.theme.textMuted, 8, 6, this.theme.fontFamily);
         }
@@ -1258,7 +1271,7 @@ export class OpenUICanvasRenderer {
           drawPixelText(ctx, asString(props.index), rect.x + 10, rect.y + 9, this.theme.accentText, 8, this.theme.fontFamily, 'center');
           textX = rect.x + 28;
         } else if (props.image) {
-          this.drawPixelImage(ctx, { x: rect.x, y: rect.y + 2, w: rect.h - 4, h: rect.h - 4 }, asString(props.image), '');
+          this.drawPixelImage(ctx, { x: rect.x, y: rect.y + 2, w: rect.h - 4, h: rect.h - 4 }, asString(props.image), '', !el.partial);
           textX = rect.x + rect.h + 4;
         }
         const actionLabel = asString(props.actionLabel);
@@ -1519,24 +1532,33 @@ export class OpenUICanvasRenderer {
   }
 
   /**
-   * An image in a pixel frame. In a browser the picture is drawn at a quarter of its size and
-   * scaled back up without smoothing, so photos match the arcade; until it loads, if it fails,
-   * or where there is no DOM, the frame shows a pixel landscape and the alt text.
+   * An image in a pixel frame. In a browser the picture fills the frame, cropped to fit, and is drawn in
+   * chunky pixels scaled up without smoothing, so photos match the arcade; until it loads, if it fails,
+   * or where there is no DOM, the frame shows a picture icon and the alt text.
+   * An address still inside an open string may be cut short, so it is fetched only when the stream
+   * has no string or bracket left open; a picture already fetched keeps drawing while later statements stream.
    */
-  private drawPixelImage(ctx: CanvasRenderingContext2D, frame: Rect, src: string, alt: string): void {
+  private drawPixelImage(ctx: CanvasRenderingContext2D, frame: Rect, src: string, alt: string, addressSettled: boolean): void {
     drawNineSliceFrame(ctx, frame, this.theme, { bg: this.theme.panelBgAlt, shadow: false, borderWidth: 1 });
     const inner: Rect = { x: frame.x + 2, y: frame.y + 2, w: frame.w - 4, h: frame.h - 4 };
-    const image = src ? this.loadImage(src) : null;
-    if (image?.complete && image.naturalWidth > 0) {
+    if (inner.w <= 0 || inner.h <= 0) return;
+    const image = src && (addressSettled || this.images.has(src)) ? this.loadImage(src) : null;
+    if (image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
       const key = `${src}|${inner.w}x${inner.h}`;
       let small = this.pixelatedImages.get(key);
       if (!small) {
         small = document.createElement('canvas');
-        small.width = Math.max(1, Math.round(inner.w / 4));
-        small.height = Math.max(1, Math.round(inner.h / 4));
+        // Big frames use 4px pixels; small ones, like a 36px list icon, use smaller pixels so the picture stays readable.
+        const pixelSize = Math.min(4, Math.max(1, Math.floor(Math.min(inner.w, inner.h) / 24)));
+        small.width = Math.max(1, Math.round(inner.w / pixelSize));
+        small.height = Math.max(1, Math.round(inner.h / pixelSize));
         const smallCtx = small.getContext('2d');
         if (!smallCtx) throw new Error('OpenUICanvasRenderer: no 2D context to pixelate an image');
-        smallCtx.drawImage(image, 0, 0, small.width, small.height);
+        // Fill the frame and crop the overflow, as react-ui's object-fit: cover does.
+        const scale = Math.max(inner.w / image.naturalWidth, inner.h / image.naturalHeight);
+        const cropW = inner.w / scale;
+        const cropH = inner.h / scale;
+        smallCtx.drawImage(image, (image.naturalWidth - cropW) / 2, (image.naturalHeight - cropH) / 2, cropW, cropH, 0, 0, small.width, small.height);
         this.pixelatedImages.set(key, small);
       }
       ctx.save();
@@ -1545,18 +1567,20 @@ export class OpenUICanvasRenderer {
       ctx.restore();
       return;
     }
-    const ground = inner.y + Math.round(inner.h * 0.7);
-    ctx.fillStyle = this.theme.chartPalette[1 % this.theme.chartPalette.length];
-    for (let px = 0; px < inner.w; px += 4) {
-      const peak = Math.abs(((px / inner.w) * 2) % 1 - 0.5) * inner.h * 0.6;
-      ctx.fillRect(inner.x + px, ground - Math.round(inner.h * 0.3 - peak), 4, Math.round(inner.h * 0.3 - peak));
-    }
-    ctx.fillStyle = this.theme.borderInner;
-    ctx.fillRect(inner.x, ground, inner.w, inner.y + inner.h - ground);
-    ctx.fillStyle = this.theme.warning;
-    ctx.fillRect(inner.x + inner.w - 28, inner.y + 10, 12, 12);
-    if (alt) {
-      drawFittedPixelText(ctx, alt, inner.x + inner.w / 2, ground + 4, inner.w - 12, this.theme.text, 8, 6, this.theme.fontFamily, 'center');
+    const showAlt = Boolean(alt);
+    const iconArea = showAlt ? inner.h - 22 : inner.h;
+    const cell = Math.floor(Math.min(inner.w / (PICTURE_ICON[0].length + 4), iconArea / (PICTURE_ICON.length + 4)));
+    if (cell < 1) return;
+    const iconX = Math.round(inner.x + (inner.w - PICTURE_ICON[0].length * cell) / 2);
+    const iconY = Math.round(inner.y + (iconArea - PICTURE_ICON.length * cell) / 2);
+    ctx.fillStyle = this.theme.textMuted;
+    PICTURE_ICON.forEach((row, r) => {
+      for (let c = 0; c < row.length; c++) {
+        if (row[c] === '#') ctx.fillRect(iconX + c * cell, iconY + r * cell, cell, cell);
+      }
+    });
+    if (showAlt) {
+      drawFittedPixelText(ctx, alt, inner.x + inner.w / 2, inner.y + inner.h - 16, inner.w - 12, this.theme.textMuted, 8, 6, this.theme.fontFamily, 'center');
     }
   }
 

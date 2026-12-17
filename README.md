@@ -102,7 +102,7 @@ renderer.setSource('root = Card([CardHeader("Party"), PieChart(["Fire", "Ice"], 
 - `Modal` draws in place, as a card, rather than over the page. It shows while its `$open` binding is true, and has no X: a button that `@Set`s `$open` to false closes it.
 - `DatePicker` is a typed `YYYY-MM-DD` field, so it stores a string where React stores a `Date`.
 - Form controls ignore input while the program streams, as React disables them.
-- Images draw pixelated. They load with CORS so the host canvas stays readable for screenshots and recording. Before an image loads, or where its server doesn't allow CORS, a pixel landscape and the alt text stand in.
+- Images draw pixelated. They load with CORS so the host canvas stays readable for screenshots and recording. Before an image loads, or where its server doesn't allow CORS, a picture icon and the alt text stand in. An address still inside an open string is never fetched, so a cut-off address is never requested. A picture already loaded stays on screen while later statements stream.
 - `Icon` draws one pixel-font glyph for common Lucide names, and a diamond for the rest.
 
 ---

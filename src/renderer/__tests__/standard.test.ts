@@ -252,5 +252,28 @@ describe('standard dialect', () => {
         globals.Image = originalImage;
       }
     });
+
+    it('keeps a row picture in place while later statements stream', () => {
+      const source =
+        'root = Stack([row, after])\n' +
+        'row = ImageText("https://example.com/s.png", "Sword", "Iron sword")\n' +
+        'after = TextContent("Later statement still streaming in")\n';
+      const rowArrived = source.indexOf('\nafter');
+      const { renderer } = mountShowcase();
+      const titleX: number[] = [];
+      for (let end = rowArrived + 1; end <= source.length; end++) {
+        renderer.setSource(source.slice(0, end), end === source.length);
+        const canvas = createRecordingCanvas();
+        const fillText = canvas.ctx.fillText.bind(canvas.ctx);
+        canvas.ctx.fillText = (value: string, x: number, y: number) => {
+          if (value === 'Iron sword') titleX.push(x);
+          fillText(value, x, y);
+        };
+        renderer.render(canvas.ctx, TALL, 0);
+      }
+      expect(titleX.length).toBe(source.length - rowArrived);
+      expect(new Set(titleX).size).toBe(1);
+      renderer.dispose();
+    });
   });
 });
